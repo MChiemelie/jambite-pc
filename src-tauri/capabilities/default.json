@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/windows-schema.json",
+  "identifier": "default",
+  "description": "Default capability for the app",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    {
+      "identifier": "sql:allow-load",
+      "allow": ["sqlite:jambite.db"]
+    },
+    "sql:allow-execute",
+    "sql:allow-select"
+  ]
+}

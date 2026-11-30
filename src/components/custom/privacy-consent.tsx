@@ -1,4 +1,6 @@
 import { AppButton } from "@/components/jambite/ui";
+import { APP_URL } from "@/libraries/config";
+import { openExternalUrl } from "@/libraries/open-url";
 import { saveConsent } from "@/services/privacy-consent";
 
 export function PrivacyConsent({ onAccept }: { onAccept: () => void }) {
@@ -13,7 +15,7 @@ export function PrivacyConsent({ onAccept }: { onAccept: () => void }) {
   };
 
   const handleLearnMore = () => {
-    window.open("https://jambite.app/privacy", "_blank");
+    void openExternalUrl(`${APP_URL}/privacy`);
   };
 
   return (

@@ -1,23 +1,13 @@
 "use client";
 
 import parse from "html-react-parser";
-import {
-  useCurrentQuestion,
-  useQuestions,
-  useSelectedSubject,
-} from "@/stores/practice";
+import { useCurrentQuestionData } from "@/hooks/use-current-question-data";
 import type { Question } from "@/types";
 
 export default function QuestionSection() {
-  const currentQuestion = useCurrentQuestion();
-  const questions = useQuestions();
-  const selectedSubject = useSelectedSubject();
+  const { currentQuestionData } = useCurrentQuestionData();
 
-  const currentQuestionsData = questions[selectedSubject] ?? [];
-
-  const currentQuestionData =
-    currentQuestionsData[currentQuestion] || ({} as Question);
-  const { question, image, section } = currentQuestionData;
+  const { question, image, section } = currentQuestionData ?? ({} as Question);
 
   return (
     <section className="flex flex-col gap-4">

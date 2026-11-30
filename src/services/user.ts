@@ -1,5 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { subjectMap } from "@/data/subjects";
+import {
+  FORGOT_OTP_FALLBACK,
+  FORGOT_SEND_FALLBACK,
+  SEND_CODE_FALLBACK,
+  SIGN_OUT_FAILED,
+  VERIFY_CODE_FALLBACK,
+} from "@/helpers/auth-copy";
+import { SignInCredentialsError } from "@/helpers/auth-error";
 import { authClient, getJwt, getSessionAccount } from "@/libraries/auth";
 import {
   clearAuthMeta,
@@ -14,11 +22,43 @@ import {
 import {
   deleteUserData,
   getLocalUser,
-  getMostRecentLocalUser,
   saveLocalUser,
 } from "@/services/local-data";
+import { AuthServerError } from "@/services/oauth";
 import { clearSyncWatermark } from "@/services/sync";
 import type { User } from "@/types";
+
+function errorMessage(error: unknown): string {
+  if (typeof error === "string") return error;
+  const message = (error as any)?.message;
+  return typeof message === "string" ? message : "";
+}
+
+function isNetworkError(error: unknown): boolean {
+  const code = (error as any)?.code;
+  const message = errorMessage(error).toLowerCase();
+  return (
+    code === 0 || /network|fetch|offline|connection is required/.test(message)
+  );
+}
+
+/**
+ * Detects a backend response that discloses whether an email is registered.
+ * These are swallowed by sign-up / forgot-password so both paths are
+ * indistinguishable to the caller.
+ */
+function isEnumerationError(error: unknown): boolean {
+  if (!error) return false;
+  const code = (error as any)?.code;
+  const text =
+    `${errorMessage(error)} ${String((error as any)?.type ?? "")}`.toLowerCase();
+  return (
+    code === 409 ||
+    /user_not_found|user_already_exists|already exists|already registered|account exists|email exists|not found/.test(
+      text,
+    )
+  );
+}
 
 /** Fields the web API accepts from `/api/user/update`. */
 const PROFILE_FIELDS = [
@@ -87,8 +127,6 @@ async function persistSessionUser(
       userId,
       email: String(sessionUser.email ?? ""),
       fullname: String(sessionUser.name ?? ""),
-      trials: 0,
-      tokens: 0,
       currentStreak: 0,
       longestStreak: 0,
     } as User;
@@ -119,7 +157,7 @@ export const sendEmailOTP = async ({
   isSignUp?: boolean;
 }) => {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    throw new Error("Internet connection is required to request an OTP.");
+    throw new Error("Check your internet connection and try again.");
   }
 
   const normalizedEmail = email.trim().toLowerCase();
@@ -131,14 +169,10 @@ export const sendEmailOTP = async ({
       password: password || "",
     });
 
-    // Already registered is fine — the account exists, we just verify it.
-    if (signUpError) {
-      const msg = (signUpError as any)?.message?.toLowerCase() || "";
-      if (!msg.includes("already") && !msg.includes("exist")) {
-        throw new Error(
-          (signUpError as any)?.message || "Failed to create account.",
-        );
-      }
+    // An already-registered email is not an error here: the account exists,
+    // so it follows the exact same OTP path as a brand-new account.
+    if (signUpError && !isEnumerationError(signUpError)) {
+      throw new Error(SEND_CODE_FALLBACK);
     }
   } else {
     const { data, error: signInError } = await (authClient as any).signIn.email(
@@ -149,9 +183,14 @@ export const sendEmailOTP = async ({
     );
 
     if (signInError || !data?.user) {
-      throw new Error(
-        (signInError as any)?.message || "Email or password is incorrect.",
-      );
+      // Never surface the raw reason: it reveals whether the email exists.
+      if (isNetworkError(signInError)) {
+        throw new Error(
+          errorMessage(signInError) ||
+            "Check your internet connection and try again.",
+        );
+      }
+      throw new SignInCredentialsError();
     }
 
     if (data.user.emailVerified) {
@@ -171,10 +210,9 @@ export const sendEmailOTP = async ({
     type: "email-verification",
   });
 
-  if (otpError) {
-    throw new Error(
-      (otpError as any)?.message || "Failed to send verification code.",
-    );
+  // Swallow account-state errors so sign-up and sign-in are indistinguishable.
+  if (otpError && !isEnumerationError(otpError)) {
+    throw new Error(SEND_CODE_FALLBACK);
   }
 
   const sessionUser = await getSessionAccount();
@@ -185,25 +223,6 @@ export const sendEmailOTP = async ({
     fullname: fullname?.trim() || null,
     emailVerified: false,
   };
-};
-
-/** Sends a fresh email-verification code without touching the session. */
-export const resendEmailVerificationOtp = async (email: string) => {
-  if (typeof navigator !== "undefined" && !navigator.onLine) {
-    throw new Error("Internet connection is required to resend the code.");
-  }
-
-  const normalizedEmail = email.trim().toLowerCase();
-  const { error } = await (authClient as any).emailOtp.sendVerificationOtp({
-    email: normalizedEmail,
-    type: "email-verification",
-  });
-  if (error) {
-    throw new Error(
-      (error as any)?.message || "Failed to resend the verification code.",
-    );
-  }
-  return true;
 };
 
 /** Verify the OTP, then establish the session + JWT. */
@@ -224,9 +243,7 @@ export const verifyEmailOTP = async ({
   );
 
   if (verifyError) {
-    throw new Error(
-      (verifyError as any)?.message || "Invalid or expired code.",
-    );
+    throw new Error(VERIFY_CODE_FALLBACK);
   }
 
   const sessionUser = await getSessionAccount();
@@ -255,9 +272,9 @@ export const signInWithGoogleIdToken = async ({
   });
 
   if (error || !data?.user) {
-    throw new Error(
-      (error as any)?.message || "Google sign-in could not be completed.",
-    );
+    // Distinguish a Google/token-exchange failure (handled in oauth.ts) from
+    // a Better Auth / server failure. Never log the token itself.
+    throw new AuthServerError(error);
   }
 
   return persistSessionUser(data.user);
@@ -266,19 +283,16 @@ export const signInWithGoogleIdToken = async ({
 /** Request a password-reset OTP. */
 export async function requestPasswordResetOtp(email: string) {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    throw new Error(
-      "Internet connection is required to request a password reset.",
-    );
+    throw new Error("Check your internet connection and try again.");
   }
   const normalizedEmail = email.trim().toLowerCase();
   const { error } = await (authClient as any).emailOtp.sendVerificationOtp({
     email: normalizedEmail,
     type: "forget-password",
   });
-  if (error) {
-    throw new Error(
-      (error as any)?.message || "Failed to send verification code.",
-    );
+  // Whether the account exists or not, continue to the same OTP step.
+  if (error && !isEnumerationError(error)) {
+    throw new Error(FORGOT_SEND_FALLBACK);
   }
   return { email: normalizedEmail };
 }
@@ -286,7 +300,7 @@ export async function requestPasswordResetOtp(email: string) {
 /** Verify the password-reset OTP. */
 export async function verifyResetOtp(email: string, otp: string) {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    throw new Error("Internet connection is required to verify the code.");
+    throw new Error("Check your internet connection and try again.");
   }
   const normalizedEmail = email.trim().toLowerCase();
   const { error } = await (authClient as any).emailOtp.checkVerificationOtp({
@@ -294,8 +308,9 @@ export async function verifyResetOtp(email: string, otp: string) {
     otp: otp.trim(),
     type: "forget-password",
   });
+  // Same copy for a wrong code and for an unknown email — never enumerate.
   if (error) {
-    throw new Error((error as any)?.message || "Invalid or expired code.");
+    throw new Error(FORGOT_OTP_FALLBACK);
   }
   return true;
 }
@@ -307,7 +322,7 @@ export async function resetPasswordWithOtp(
   password: string,
 ) {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    throw new Error("Internet connection is required to reset your password.");
+    throw new Error("Check your internet connection and try again.");
   }
   const normalizedEmail = email.trim().toLowerCase();
   const { data, error } = await (
@@ -318,15 +333,19 @@ export async function resetPasswordWithOtp(
     password: password.trim(),
   });
   if (error) {
-    throw new Error((error as any)?.message || "Failed to reset password.");
+    throw new Error("Could not reset your password. Try again.");
   }
   if (data && (data as any).success === false) {
-    throw new Error("Failed to reset password.");
+    throw new Error("Could not reset your password. Try again.");
   }
   return true;
 }
 
-/** Get the signed-in user, or the cached offline user. */
+/**
+ * Get the signed-in user, or the exact cached user for the id in auth meta.
+ * The most-recent-local-user fallback is intentionally gone: booting into a
+ * different person's cache would be an implicit account switch.
+ */
 export const getUserData = async (): Promise<User | null> => {
   const sessionUser = await getSessionAccount();
 
@@ -334,7 +353,7 @@ export const getUserData = async (): Promise<User | null> => {
     try {
       return await persistSessionUser(sessionUser);
     } catch (error) {
-      console.error("Failed to load remote profile:", error);
+      console.warn("Failed to load remote profile:", errorMessage(error));
       const local = await getLocalUser(String(sessionUser.id));
       if (local) return local;
     }
@@ -342,9 +361,8 @@ export const getUserData = async (): Promise<User | null> => {
 
   const meta = await readAuthMeta();
   if (meta.mode === "authenticated" && meta.userId) {
-    const local = await getLocalUser(meta.userId);
-    if (local) return local;
-    return getMostRecentLocalUser();
+    // Exact id match only. No cached row means no user — fail closed.
+    return getLocalUser(meta.userId);
   }
 
   return null;
@@ -376,21 +394,27 @@ export const updateProfile = async (updates: Record<string, unknown>) => {
   return merged;
 };
 
-/** Signs out on the server and clears the local JWT. Local data is kept. */
+/**
+ * Signs out on the server and clears the local JWT. Local data is kept.
+ * A 401/404 means the session is already gone and is treated as success;
+ * every other failure throws with the canonical "Sign-out failed" copy.
+ */
 export const signOutUser = async () => {
   try {
-    await authClient.signOut();
-  } catch (error: any) {
-    if (error?.code !== 401 && error?.code !== 404) {
-      console.warn("[auth] signOut warning:", error);
+    try {
+      await authClient.signOut();
+    } catch (error: any) {
+      if (error?.code !== 401 && error?.code !== 404) throw error;
     }
-  }
-  try {
-    await invoke("clear_auth_cookies");
+    try {
+      await invoke("clear_auth_cookies");
+    } catch {
+      // Non-Tauri (browser dev) — nothing to clear.
+    }
+    await clearAuthMeta();
   } catch {
-    // Non-Tauri (browser dev) — nothing to clear.
+    throw new Error(SIGN_OUT_FAILED);
   }
-  await clearAuthMeta();
   return true;
 };
 

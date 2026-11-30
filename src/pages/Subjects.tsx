@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import {
   AppButton,
   Pill,
@@ -7,10 +8,17 @@ import {
   SubjectCheckbox,
   SurfaceCard,
 } from "@/components/jambite/ui";
+import { useUser } from "@/contexts";
 import { subjectMap, subjects } from "@/data/subjects";
-import { getSupportedPracticeYears } from "@/services/questions";
+import { useRouter } from "@/libraries/next-compat";
 import {
+  getSupportedPracticeYears,
+  warmQuestionBank,
+} from "@/services/questions";
+import {
+  useHasUnfinishedSession,
   usePracticeActions,
+  usePracticeStore,
   useSelectedDuration as useStoredDuration,
   useSelectedSubjects as useStoredSubjects,
   useSelectedYear as useStoredYear,
@@ -24,7 +32,8 @@ export default function SubjectsPage() {
   const storedSubjects = useStoredSubjects();
   const storedDuration = useStoredDuration();
   const storedYear = useStoredYear();
-  const { setSelection } = usePracticeActions();
+  const hasUnfinishedSession = useHasUnfinishedSession();
+  const { setSelection, discardSavedSession } = usePracticeActions();
 
   const supportedYears = useMemo(() => getSupportedPracticeYears(), []);
 
@@ -43,10 +52,19 @@ export default function SubjectsPage() {
     storedYear || "random",
   );
   const [error, setError] = useState<string | null>(null);
+  const [confirmUnfinished, setConfirmUnfinished] = useState(false);
 
   useEffect(() => {
     setSelected(initialSelection);
   }, [initialSelection]);
+
+  useEffect(() => {
+    // Best-effort warm-up: a parse failure must not block subject selection.
+    void warmQuestionBank().catch((cause) => {
+      console.error("Failed to warm question bank:", cause);
+    });
+    void Promise.resolve(usePracticeStore.persist.rehydrate());
+  }, []);
 
   function toggleSubject(subject: string) {
     if (subject === ENGLISH) return;
@@ -68,12 +86,7 @@ export default function SubjectsPage() {
     setError(null);
   }
 
-  function handleStartPractice() {
-    if (selected.length !== 3) {
-      setError(`Choose exactly 3 extra subjects before you continue.`);
-      return;
-    }
-
+  function applySelectionAndNavigate() {
     const selectedSubjectSlugs = [ENGLISH, ...selected].map(
       (s) => subjectMap[s] ?? s,
     );
@@ -86,6 +99,32 @@ export default function SubjectsPage() {
     });
 
     navigate("/practice");
+  }
+
+  function handleStartPractice() {
+    if (selected.length !== 3) {
+      setError(`Choose exactly 3 extra subjects before you continue.`);
+      return;
+    }
+
+    if (hasUnfinishedSession) {
+      setConfirmUnfinished(true);
+      return;
+    }
+
+    applySelectionAndNavigate();
+  }
+
+  function handleResumeUnfinished() {
+    setConfirmUnfinished(false);
+    // Keep the saved session and its selection; practice handles the resume.
+    navigate("/practice");
+  }
+
+  function handleDiscardUnfinished() {
+    discardSavedSession();
+    setConfirmUnfinished(false);
+    applySelectionAndNavigate();
   }
 
   return (
@@ -187,6 +226,27 @@ export default function SubjectsPage() {
               </div>
             ) : null}
 
+            {confirmUnfinished ? (
+              <div className="rounded-2xl border border-border bg-muted px-4 py-3">
+                <p className="text-sm font-medium">
+                  You have an unfinished practice.
+                </p>
+                <div className="mt-3 flex flex-row gap-2">
+                  <AppButton
+                    label="Resume"
+                    size="short"
+                    onPress={handleResumeUnfinished}
+                  />
+                  <AppButton
+                    label="Discard"
+                    tone="ghost"
+                    size="short"
+                    onPress={handleDiscardUnfinished}
+                  />
+                </div>
+              </div>
+            ) : null}
+
             <AppButton
               label="Start practice"
               disabled={selected.length !== 3}
@@ -196,5 +256,183 @@ export default function SubjectsPage() {
         </SurfaceCard>
       </div>
     </div>
+  );
+}
+
+/**
+ * Dashboard's compact subject picker. Kept next to SubjectsPage so the two
+ * entry points share the same ENGLISH/DURATIONS constants and subject data.
+ */
+export function SelectSubjects() {
+  const router = useRouter();
+  const selectedSubjects = useStoredSubjects();
+  const selectedDuration = useStoredDuration();
+  const {
+    setSelectedSubjects,
+    setSelectedDuration,
+    setSelectedSubjectsParameters,
+  } = usePracticeActions();
+  const [message, setMessage] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const { user } = useUser();
+
+  useEffect(() => {
+    if (user) {
+      const mapped = (user.subjects || [])
+        .map((param: string) => {
+          let label = subjects.find((name) => subjectMap[name] === param);
+          if (!label) {
+            label = subjects.find(
+              (name) => name.toLowerCase() === param.toLowerCase(),
+            );
+          }
+          if (
+            !label &&
+            (param.toLowerCase() === "english" ||
+              param.toLowerCase() === "use of english")
+          ) {
+            label = ENGLISH;
+          }
+          return label ?? null;
+        })
+        .filter(Boolean)
+        .filter((label: string) => label !== ENGLISH);
+
+      if (mapped.length > 0) {
+        setSelectedSubjects(mapped as string[]);
+      }
+    }
+  }, [user, setSelectedSubjects]);
+
+  const handleCheckboxChange = (subject: string) => {
+    if (subject === ENGLISH) return;
+
+    const already = selectedSubjects.includes(subject);
+
+    if (already) {
+      setSelectedSubjects(selectedSubjects.filter((s) => s !== subject));
+      setMessage("");
+      return;
+    }
+
+    if (selectedSubjects.length < 3) {
+      setSelectedSubjects([...selectedSubjects, subject]);
+      setMessage("");
+      return;
+    }
+
+    const msg = "You can only pick 3 subjects in addition to Use of English.";
+    setMessage(msg);
+    toast.warning(msg);
+
+    window.setTimeout(() => setMessage(""), 3500);
+  };
+
+  const handleSubmit = async () => {
+    setIsLoading(true);
+    setMessage("");
+
+    try {
+      if (selectedSubjects.length !== 3) {
+        const msg = `Pick exactly 3 subjects (you picked ${selectedSubjects.length}).`;
+        setMessage(msg);
+        toast.error(msg);
+        setIsLoading(false);
+        return;
+      }
+
+      const params = selectedSubjects.map((label) => {
+        const slug = subjectMap[label];
+        if (!slug) throw new Error(`Unknown subject: ${label}`);
+        return slug;
+      });
+
+      if (!params.includes("english")) {
+        params.unshift("english");
+      }
+
+      setSelectedSubjectsParameters(params);
+      setSelectedDuration(selectedDuration);
+
+      setIsLoading(false);
+      toast.success("Starting practice session...");
+      router.push("/practice");
+    } catch (err) {
+      console.error("SelectSubjects submit error", err);
+      const msg = "Something went wrong. Try again.";
+      setMessage(msg);
+      toast.error(msg);
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <SurfaceCard>
+      <div className="flex w-full flex-col gap-2">
+        <p
+          className="text-center text-xs italic"
+          style={{ color: "var(--color-muted-2)" }}
+        >
+          You can only take four subjects per practice. Use of English has
+          already been selected for you.
+        </p>
+
+        <div className="flex flex-row flex-wrap gap-2.5">
+          {subjects.map((subject) => {
+            const isEnglish = subject === ENGLISH;
+            const isSelected = isEnglish || selectedSubjects.includes(subject);
+
+            return (
+              <div key={subject} style={{ width: "47%" }}>
+                <SubjectCheckbox
+                  label={subject}
+                  selected={isSelected}
+                  locked={isEnglish}
+                  onPress={() => handleCheckboxChange(subject)}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        {message && (
+          <p
+            className="text-center text-xs"
+            style={{ color: "var(--color-danger-text)" }}
+          >
+            {message}
+          </p>
+        )}
+
+        <div
+          className="border-t py-4"
+          style={{ borderColor: "var(--color-border)" }}
+        >
+          <p
+            className="mb-2 text-sm font-semibold"
+            style={{ color: "var(--color-foreground)" }}
+          >
+            Choose your practice duration
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {DURATIONS.map((mins) => (
+              <Pill
+                key={mins}
+                label={`${mins} mins`}
+                selected={selectedDuration === mins}
+                onPress={() => setSelectedDuration(mins)}
+              />
+            ))}
+          </div>
+        </div>
+
+        <AppButton
+          loading={isLoading}
+          label="Start Practice"
+          disabled={isLoading || selectedSubjects.length !== 3}
+          onPress={handleSubmit}
+        />
+      </div>
+    </SurfaceCard>
   );
 }

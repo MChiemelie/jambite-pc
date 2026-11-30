@@ -3,7 +3,6 @@ import Links from "./buttons/links";
 import NextQuestionButton from "./buttons/next";
 import Pagination from "./buttons/pagination";
 import PreviousQuestionButton from "./buttons/prev";
-import Report from "./buttons/report";
 import SubmitButton from "./buttons/submit";
 import Feedback from "./custom/feedback";
 import QuestionHeader from "./custom/header";
@@ -34,7 +33,6 @@ export {
   QuestionBlock,
   QuestionHeader,
   QuestionSection,
-  Report,
   Results,
   Subjects,
   SubmitButton,

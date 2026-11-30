@@ -44,7 +44,7 @@ interface ActivationState {
 }
 
 const USER_COLUMNS =
-  "userId, email, fullname, birthday, phone, gender, location, subjects, trials, currentStreak, longestStreak, lastPractice, ai, synced, lastUpdated, data";
+  "userId, email, fullname, birthday, phone, gender, location, subjects, currentStreak, longestStreak, lastPractice, ai, synced, lastUpdated, data";
 const PRACTICE_COLUMNS =
   "id, userId, timestamp, duration, totalScore, totalAttempts, totalCorrect, totalQuestions, completed, feedback, synced, createdAt";
 const PERFORMANCE_COLUMNS =
@@ -116,13 +116,11 @@ function rowToUser(row: any): User {
     location: row.location ?? undefined,
     subjects,
     ai: !!row.ai,
-    trials: row.trials ?? 0,
-    tokens: (data as { tokens?: number }).tokens ?? 0,
     currentStreak: row.currentStreak ?? 0,
     longestStreak: row.longestStreak ?? 0,
     lastPractice: row.lastPractice ?? undefined,
     synced: !!row.synced,
-    // firstname, lastname, paid, paystackId and tokens live in `data`, as on mobile.
+    // firstname and lastname live in `data`, as on mobile.
     ...data,
   } as User;
 }
@@ -135,7 +133,7 @@ export async function saveLocalUser(user: User, synced = true): Promise<void> {
   if (!userId) throw new Error("User is missing an id");
 
   await db.execute(
-    `INSERT OR REPLACE INTO users (${USER_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+    `INSERT OR REPLACE INTO users (${USER_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [
       userId,
       user.email ?? null,
@@ -145,7 +143,6 @@ export async function saveLocalUser(user: User, synced = true): Promise<void> {
       user.gender ?? null,
       user.location ?? null,
       JSON.stringify(user.subjects ?? []),
-      user.trials ?? 0,
       user.currentStreak ?? 0,
       user.longestStreak ?? 0,
       user.lastPractice ?? null,
@@ -163,15 +160,6 @@ export async function getLocalUser(userId: string): Promise<User | null> {
   const rows = await db.select<any[]>(
     `SELECT ${USER_COLUMNS} FROM users WHERE userId = $1`,
     [userId],
-  );
-  return rows.length > 0 ? rowToUser(rows[0]) : null;
-}
-
-export async function getMostRecentLocalUser(): Promise<User | null> {
-  const db = await sqlite.getDB();
-  if (!db) return null;
-  const rows = await db.select<any[]>(
-    `SELECT ${USER_COLUMNS} FROM users ORDER BY lastUpdated DESC, fullname ASC LIMIT 1`,
   );
   return rows.length > 0 ? rowToUser(rows[0]) : null;
 }
@@ -317,7 +305,7 @@ export async function markPerformancesSynced(
 
 // ── Activation state ─────────────────────────────────────────────────────
 
-export async function getActivationState(): Promise<ActivationState | null> {
+export async function getStoredActivationRow(): Promise<ActivationState | null> {
   const db = await sqlite.getDB();
   if (!db) return null;
   const rows = await db.select<ActivationState[]>(

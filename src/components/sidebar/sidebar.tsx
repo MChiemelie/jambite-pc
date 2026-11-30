@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import { AppSidebar } from "@/components/shadcn/app-sidebar";
 import {
   SidebarInset,
@@ -8,14 +7,10 @@ import {
   SidebarTrigger,
 } from "@/components/shadcn/sidebar";
 import { Theme } from "@/components/themes";
-import { usePracticeActions } from "@/stores/practice";
 
 export default function Sidebar({ children }: { children: React.ReactNode }) {
-  const { reset } = usePracticeActions();
-
-  useEffect(() => {
-    reset();
-  }, [reset]);
+  // The practice session is persisted on purpose; navigating with the sidebar
+  // must not discard an unsubmitted paper (Feature 5, D3).
 
   return (
     <SidebarProvider>

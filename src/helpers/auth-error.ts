@@ -1,14 +1,67 @@
 /**
  * Formats auth errors into clear, student-friendly messages.
- * Replaces generic/technical backend errors with plain, actionable text.
- * Ported from the mobile app so both clients read the same.
+ *
+ * The mapping table is ported verbatim from the mobile app
+ * (`helpers/auth-error.ts`) so both clients read the same copy. Account
+ * enumeration is never reported: duplicate/missing-account errors are handled
+ * in the service layer and never reach this mapper as account-specific text.
  */
+import { GOOGLE_CANCELLED } from "./auth-copy";
+
+/**
+ * The single, generic message shown for any rejected email/password pair.
+ * Never append the raw server reason here — that would leak whether an
+ * account exists.
+ */
+export const SIGN_IN_ERROR = "Incorrect email or password.";
+
+/** Marker used to recognise a sign-in rejection across module instances. */
+const SIGN_IN_ERROR_MARKER = "sign_in_credentials";
+
+/**
+ * Thrown by the sign-in service when credentials are rejected. The mapper
+ * always converts it to SIGN_IN_ERROR, regardless of the underlying message.
+ */
+export class SignInCredentialsError extends Error {
+  readonly authType = SIGN_IN_ERROR_MARKER;
+
+  constructor() {
+    super(SIGN_IN_ERROR);
+    this.name = "SignInCredentialsError";
+  }
+}
+
+function isSignInRejection(error: unknown): boolean {
+  return (
+    error instanceof SignInCredentialsError ||
+    (typeof error === "object" &&
+      error !== null &&
+      (error as any).authType === SIGN_IN_ERROR_MARKER)
+  );
+}
+
+/** True when a backend response would reveal whether an email is registered. */
+function isEnumerationMessage(text: string): boolean {
+  return (
+    text.includes("user_not_found") ||
+    text.includes("user_already_exists") ||
+    text.includes("already exists") ||
+    text.includes("already registered") ||
+    text.includes("no account found")
+  );
+}
+
 export function formatAuthErrorMessage(
   error: unknown,
-  fallbackMessage = "An error occurred during authentication. Please try again.",
+  fallbackMessage = "Something went wrong. Try again.",
 ): string {
   if (!error) {
     return fallbackMessage;
+  }
+
+  // Bad credentials are deliberately collapsed before any other mapping.
+  if (isSignInRejection(error)) {
+    return SIGN_IN_ERROR;
   }
 
   const rawMessage =
@@ -31,7 +84,7 @@ export function formatAuthErrorMessage(
     combined.includes("cancel") ||
     combined.includes("dismiss")
   ) {
-    return "Google sign-in was cancelled.";
+    return GOOGLE_CANCELLED;
   }
 
   // 2. Invalid Token / OTP / Credentials
@@ -43,7 +96,7 @@ export function formatAuthErrorMessage(
     combined.includes("invalid credentials") ||
     combined.includes("could not be verified")
   ) {
-    return "The verification code entered is incorrect or has expired. Please check your email or request a new code.";
+    return "That code is wrong or has expired. Check your email or get a new code.";
   }
 
   // 3. Unauthenticated / Missing scope errors
@@ -54,7 +107,7 @@ export function formatAuthErrorMessage(
     combined.includes("unauthorized_scope") ||
     rawCode === 401
   ) {
-    return "Your sign-in session is invalid or has expired. Please enter your email to receive a fresh verification code.";
+    return "Your sign-in has expired. Enter your email to get a new code.";
   }
 
   // 4. Rate limiting / Too many attempts
@@ -64,7 +117,7 @@ export function formatAuthErrorMessage(
     combined.includes("too many requests") ||
     rawCode === 429
   ) {
-    return "Too many attempts. Please wait a few moments before trying again.";
+    return "Too many tries. Wait a moment and try again.";
   }
 
   // 5. Network / Offline errors
@@ -75,24 +128,10 @@ export function formatAuthErrorMessage(
     combined.includes("offline") ||
     rawCode === 0
   ) {
-    return "Please check your internet connection and try again.";
+    return "Check your internet connection and try again.";
   }
 
-  // 6. User already exists / conflict
-  if (
-    combined.includes("user_already_exists") ||
-    combined.includes("already exists") ||
-    rawCode === 409
-  ) {
-    return 'An account with this email already exists. Switch to "Sign in" to continue.';
-  }
-
-  // 7. User not found
-  if (combined.includes("user_not_found") || combined.includes("not found")) {
-    return 'No account found with this email. Switch to "Sign up" to create an account.';
-  }
-
-  // 8. Invalid email
+  // 6. Invalid email
   if (
     combined.includes("invalid email") ||
     combined.includes("param email") ||
@@ -101,13 +140,18 @@ export function formatAuthErrorMessage(
     return "Please enter a valid email address.";
   }
 
-  // 9. A readable sentence without internal code/technical jargon
+  // 7. A readable sentence without internal code/technical jargon.
   const hasTechnicalJargon =
     /\[|\]|\{|\}|neon|exception|sqlite|jwt|schema|stack|eval|syntax|column|table|select|insert|undefined|null/i.test(
       rawMessage,
     );
 
-  if (rawMessage && !hasTechnicalJargon && rawMessage.length < 120) {
+  if (
+    rawMessage &&
+    !hasTechnicalJargon &&
+    rawMessage.length < 120 &&
+    !isEnumerationMessage(combined)
+  ) {
     return rawMessage;
   }
 

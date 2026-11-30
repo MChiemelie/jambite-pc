@@ -6,7 +6,6 @@ import { useAuthStore } from "./auth";
 interface UserState {
   user: User | null;
   isLoading: boolean;
-  isActivated: boolean;
   sessionLost: boolean;
   showLaunchReauthPrompt: boolean;
   checkSession: () => Promise<void>;
@@ -25,12 +24,10 @@ export const useUserStore = (): UserState => {
 
   const combinedIsLoading =
     auth.isLoading || (!auth.user && activation.isLoading);
-  const combinedIsActivated = activation.isActivated;
 
   return {
     user: auth.user,
     isLoading: combinedIsLoading,
-    isActivated: combinedIsActivated,
     sessionLost: auth.sessionLost,
     showLaunchReauthPrompt: auth.showLaunchReauthPrompt,
     checkSession,

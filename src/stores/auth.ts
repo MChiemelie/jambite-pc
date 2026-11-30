@@ -1,13 +1,12 @@
 import { create } from "zustand";
-import { getSessionAccount } from "@/libraries/auth";
+import { getSessionWithStatus } from "@/libraries/auth";
 import { readAuthMeta } from "@/libraries/auth-meta";
-import { getLocalUser, getMostRecentLocalUser } from "@/services/local-data";
+import { getLocalUser } from "@/services/local-data";
 import { startGoogleSignIn } from "@/services/oauth";
 import { resetSyncState } from "@/services/sync";
 import {
   getUserData,
   requestPasswordResetOtp,
-  resendEmailVerificationOtp,
   resetPasswordWithOtp,
   sendEmailOTP,
   signInWithGoogleIdToken,
@@ -36,8 +35,9 @@ interface AuthState {
   setSessionLost: (lost: boolean) => void;
   dismissLaunchReauthPrompt: () => void;
   loginWithGoogle: () => Promise<boolean>;
-  resendVerificationOtp: (email: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Canonical name for logout; both names share one implementation. */
+  signOut: () => Promise<void>;
   sendOTP: (
     email: string,
     fullname?: string,
@@ -59,7 +59,24 @@ interface AuthState {
   ) => Promise<void>;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+/**
+ * Starting a new session while someone else is signed in is a real sign-out
+ * followed by a sign-in — never an implicit swap of the cached user/JWT.
+ */
+async function endCurrentSession(current: User | null): Promise<void> {
+  if (!current) return;
+  await signOutUser();
+  resetSyncState();
+}
+
+const CLEARED = {
+  user: null,
+  otpChallenge: null,
+  sessionLost: false,
+  showLaunchReauthPrompt: false,
+};
+
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isLoading: true,
   otpChallenge: null,
@@ -68,42 +85,27 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   checkSession: async () => {
     set({ isLoading: true });
-    // Check the *remote* session directly: getUserData() falls back to the
-    // cached local user, which would hide a revoked session.
-    const remoteSession = await getSessionAccount().catch(() => null);
-    const sessionUser = remoteSession
-      ? await getUserData().catch(() => null)
-      : null;
+    // Check the remote session directly: getUserData() includes the offline
+    // cache, which would hide a revoked session.
+    const lookup = await getSessionWithStatus().catch(
+      () => ({ status: "offline" }) as const,
+    );
 
-    if (sessionUser) {
-      set({
-        user: sessionUser,
-        isLoading: false,
-        sessionLost: false,
-        showLaunchReauthPrompt: false,
-      });
-
+    if (lookup.status === "authenticated") {
+      const user = await getUserData().catch(() => null);
+      set({ ...CLEARED, user, isLoading: false });
       return;
     }
 
-    // No remote session. If we have a cached user, the session was revoked.
+    // Offline, anonymous or a 401: boot from meta.userId ONLY. Getting the
+    // most-recent local user would silently switch accounts. A 401 is not a
+    // sign-out and never sets sessionLost.
     const meta = await readAuthMeta().catch(() => null);
-    if (meta?.mode === "authenticated" && meta.userId) {
-      const local =
-        (await getLocalUser(meta.userId).catch(() => null)) ??
-        (await getMostRecentLocalUser().catch(() => null));
-      if (local) {
-        set({
-          user: local,
-          isLoading: false,
-          sessionLost: true,
-          showLaunchReauthPrompt: true,
-        });
-        return;
-      }
-    }
-
-    set({ user: null, isLoading: false });
+    const cached =
+      meta?.mode === "authenticated" && meta.userId
+        ? await getLocalUser(meta.userId).catch(() => null)
+        : null;
+    set({ ...CLEARED, user: cached ?? null, isLoading: false });
   },
 
   refreshUser: async () => {
@@ -119,44 +121,37 @@ export const useAuthStore = create<AuthState>((set) => ({
   loginWithGoogle: async () => {
     set({ isLoading: true });
     try {
+      await endCurrentSession(get().user);
       // The loopback server hands us Google tokens; Better Auth mints the
-      // session from the id token.
+      // session from the id token. Tokens are never logged.
       const tokens = await startGoogleSignIn();
       const user = await signInWithGoogleIdToken(tokens);
-      set({
-        user,
-        isLoading: false,
-        sessionLost: false,
-        showLaunchReauthPrompt: false,
-      });
+      set({ ...CLEARED, user, isLoading: false });
       return true;
     } catch (error) {
-      console.error("[auth] loginWithGoogle failed:", error);
+      console.warn(
+        "[auth] loginWithGoogle failed:",
+        error instanceof Error ? error.name : "unknown",
+      );
       throw error;
     } finally {
       set({ isLoading: false });
     }
   },
 
-  resendVerificationOtp: async (email: string) => {
-    await resendEmailVerificationOtp(email);
-  },
-
-  logout: async () => {
+  signOut: async () => {
     set({ isLoading: true });
     try {
       await signOutUser();
-    } catch (error) {
-      console.error("[auth] logout failed:", error);
+    } finally {
+      // Feature-2 sync state (including the pull watermark) is always reset.
+      resetSyncState();
+      set({ ...CLEARED, isLoading: false });
     }
-    resetSyncState();
-    set({
-      user: null,
-      isLoading: false,
-      otpChallenge: null,
-      sessionLost: false,
-      showLaunchReauthPrompt: false,
-    });
+  },
+
+  logout: async () => {
+    await get().signOut();
   },
 
   sendOTP: async (
@@ -165,6 +160,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     password?: string,
     isSignUp: boolean = false,
   ) => {
+    await endCurrentSession(get().user);
     const challenge = await sendEmailOTP({
       email,
       fullname,
@@ -176,17 +172,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   verifyOTP: async (secret: string, email?: string) => {
+    await endCurrentSession(get().user);
     const user = await verifyEmailOTP({
       secret,
       email: email || "",
     });
-    set({
-      otpChallenge: null,
-      user,
-      isLoading: false,
-      sessionLost: false,
-      showLaunchReauthPrompt: false,
-    });
+    set({ ...CLEARED, user, isLoading: false });
   },
 
   clearOTPChallenge: () => set({ otpChallenge: null }),

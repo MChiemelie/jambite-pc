@@ -2,15 +2,12 @@
 
 import parse from "html-react-parser";
 import { Check, ThumbsUp, X } from "lucide-react";
+import { useCurrentQuestionData } from "@/hooks/use-current-question-data";
 import {
-  useCurrentQuestion,
   useHasHydrated,
-  useQuestions,
   useResultsFeedback,
-  useSelectedSubject,
   useSubmitted,
 } from "@/stores/practice";
-import type { Question } from "@/types";
 
 const renderFeedbackMessage = (fb: {
   type: string;
@@ -50,17 +47,11 @@ const renderFeedbackMessage = (fb: {
 export default function Feedback() {
   const hasHydrated = useHasHydrated();
   const submitted = useSubmitted();
-  const currentQ = useCurrentQuestion();
   const feedbackMap = useResultsFeedback();
-  const questions = useQuestions();
-  const selectedSub = useSelectedSubject();
+  const { currentQuestionData } = useCurrentQuestionData();
 
   if (!hasHydrated) return null;
 
-  const currentQuestionsData = questions[selectedSub] ?? [];
-  const currentQuestionData = currentQuestionsData[currentQ] as
-    | Question
-    | undefined;
   const currentQuestionId = currentQuestionData?.id;
 
   const fb =

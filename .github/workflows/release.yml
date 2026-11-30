@@ -1,103 +1,87 @@
-name: Release (Tauri)
+name: Release
+
 on:
   push:
     tags:
-      - 'v*'
-  workflow_dispatch:
+      - "v*"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  validate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20.x
-          cache: 'pnpm'
-      - run: pnpm install --ignore-scripts
-      - run: pnpm biome check
-      - run: pnpm biome format --changed
-      - run: pnpm build
-        env:
-          NODE_ENV: production
-        if: github.actor != 'dependabot[bot]'
-      - name: Check OPENAI key presence (safe — does NOT print the value)
-        if: github.actor != 'dependabot[bot]'
-        run: |
-          echo "OPENAI_API_KEY is ${{ secrets.OPENAI_API_KEY && 'set' || 'not set' }}"
-
-  build-windows:
-    needs: validate
+  release:
     runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20.x
-          cache: 'pnpm'
-
-      - name: Install Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v1
-
-      - name: Install dependencies
-        run: pnpm install --ignore-scripts
-
-      - name: Build Tauri (Windows)
-        run: pnpm tauri build
-        env:
-          NODE_ENV: production
-
-      - name: Upload MSI
-        uses: actions/upload-artifact@v4
-        with:
-          name: jambite-windows
-          path: src-tauri/target/release/bundle/msi/*.msi
-          compression-level: 0
-          if-no-files-found: warn
-
-      - name: Upload NSIS installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: jambite-windows-nsis
-          path: src-tauri/target/release/bundle/nsis/*.exe
-          compression-level: 0
-          if-no-files-found: warn
-
-  create-release:
-    needs: build-windows
-    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Download Windows artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: jambite-windows*
-          merge-multiple: true
-          path: dist
 
-      - name: Generate release notes
-        id: notes
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify release inputs
+        shell: bash
+        env:
+          VITE_APP_URL: ${{ vars.VITE_APP_URL }}
+          VITE_BETTER_AUTH_URL: ${{ vars.VITE_BETTER_AUTH_URL }}
+          VITE_ACTIVATE_URL: ${{ vars.VITE_ACTIVATE_URL }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          echo "release_body<<EOF" >> $GITHUB_OUTPUT
-          echo "## Jambite Desktop" >> $GITHUB_OUTPUT
-          echo "" >> $GITHUB_OUTPUT
-          echo "Automated release triggered by tag ${{ github.ref_name }}." >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+          for name in VITE_APP_URL VITE_BETTER_AUTH_URL VITE_ACTIVATE_URL VITE_GOOGLE_CLIENT_ID TAURI_SIGNING_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing repository variable or secret: $name"
+              exit 1
+            fi
+          done
+          if grep -q 'REPLACE_WITH_PUBLIC_KEY_FROM_SIGNER_GENERATE' src-tauri/tauri.conf.json; then
+            echo "::error::Replace the updater pubkey placeholder in src-tauri/tauri.conf.json"
+            exit 1
+          fi
+          node -e '
+            const fs = require("fs");
+            const tag = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+            const conf = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            const cargo = /^version = "([^"]+)"/m.exec(fs.readFileSync("src-tauri/Cargo.toml", "utf8"))[1];
+            for (const [file, value] of [["tauri.conf.json", conf], ["package.json", pkg], ["Cargo.toml", cargo]]) {
+              if (value !== tag) {
+                console.error(`::error::${file} version ${value} does not match tag ${tag}`);
+                process.exitCode = 1;
+              }
+            }
+          '
 
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
+      - name: Build and publish installer
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_APP_URL: ${{ vars.VITE_APP_URL }}
+          VITE_BETTER_AUTH_URL: ${{ vars.VITE_BETTER_AUTH_URL }}
+          VITE_ACTIVATE_URL: ${{ vars.VITE_ACTIVATE_URL }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Jambite ${{ github.ref_name }}
-          body: ${{ steps.notes.outputs.release_body }}
-          files: dist/**
-          draft: true
+          tagName: ${{ github.ref_name }}
+          releaseName: Jambite ${{ github.ref_name }}
+          releaseBody: Download the Jambite setup .exe and run it. No administrator account needed.
+          releaseDraft: false
           prerelease: false
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+

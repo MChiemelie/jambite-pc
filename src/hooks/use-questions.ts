@@ -35,7 +35,7 @@ export function useFetchQuestions(fetchData: boolean) {
     return bundle;
   }, [subjects, preferredYear, setFetchProgress, setSelectedYear]);
 
-  const { data, error, isLoading } = useSWR<Record<string, Question[]>>(
+  const { data, error, isLoading, mutate } = useSWR<Record<string, Question[]>>(
     fetchData ? key : null,
     fetcher,
     {
@@ -46,12 +46,11 @@ export function useFetchQuestions(fetchData: boolean) {
         setFetchProgress(100);
         setTimeout(() => setFetchProgress(0), 500);
       },
-      onError: (err) => {
-        console.error("❌ Questions loading error:", err);
+      onError: () => {
         setFetchProgress(0);
       },
-      errorRetryInterval: 5000,
-      errorRetryCount: 2,
+      errorRetryCount: 0,
+      errorRetryInterval: 0,
       keepPreviousData: true,
     },
   );
@@ -60,6 +59,7 @@ export function useFetchQuestions(fetchData: boolean) {
     questions: data,
     questionsLoading: isLoading,
     questionsError: error,
+    retry: () => void mutate(),
     progress: 0,
   };
 }

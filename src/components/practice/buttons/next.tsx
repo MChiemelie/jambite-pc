@@ -1,21 +1,18 @@
 "use client";
 
 import { useKey } from "react-use";
+import { useCurrentQuestionData } from "@/hooks/use-current-question-data";
 import {
+  isTypingTarget,
   useCurrentQuestion,
   usePracticeActions,
-  useQuestions,
-  useSelectedSubject,
 } from "@/stores/practice";
 
 export default function NextQuestionButton() {
-  const questions = useQuestions();
-  const subject = useSelectedSubject();
   const currentQuestion = useCurrentQuestion();
+  const { currentQuestionsData } = useCurrentQuestionData();
 
   const { nextQuestion } = usePracticeActions();
-
-  const currentQuestionsData = questions[subject] ?? [];
 
   const isLastQuestion =
     currentQuestionsData.length === 0 ||
@@ -27,7 +24,19 @@ export default function NextQuestionButton() {
     }
   };
 
-  useKey("n", handleNextQuestion, undefined, [handleNextQuestion]);
+  useKey(
+    (e: KeyboardEvent) =>
+      !isTypingTarget(e.target) && e.key.toLowerCase() === "n",
+    handleNextQuestion,
+    undefined,
+    [handleNextQuestion],
+  );
+  useKey(
+    (e: KeyboardEvent) => !isTypingTarget(e.target) && e.key === "ArrowRight",
+    handleNextQuestion,
+    undefined,
+    [handleNextQuestion],
+  );
 
   return (
     <button

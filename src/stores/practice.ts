@@ -46,6 +46,33 @@ const initialState: PracticeStore = {
   fetchProgress: 0,
 };
 
+/**
+ * The timer component publishes a getter here so the store can stamp the
+ * remaining seconds onto event-driven writes without a per-second set().
+ * This is module state, never part of the persisted store shape.
+ */
+let remainingSecondsProvider: (() => number) | null = null;
+
+export function setRemainingSecondsProvider(
+  provider: (() => number) | null,
+): void {
+  remainingSecondsProvider = provider;
+}
+
+function normalizeSeconds(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.ceil(value)
+    : null;
+}
+
+function readRemainingSeconds(state: PracticeStore): number {
+  return (
+    normalizeSeconds(remainingSecondsProvider?.()) ??
+    normalizeSeconds(state.countdown) ??
+    0
+  );
+}
+
 export const usePracticeStore = create<
   PracticeStore & { actions: PracticeActions }
 >()(
@@ -95,20 +122,28 @@ export const usePracticeStore = create<
           setDuration: (duration) => set({ duration }),
           setSubjectScores: (subjectScores) => set({ subjectScores }),
           nextQuestion: () =>
-            set((s) => ({ currentQuestion: s.currentQuestion + 1 })),
+            set((s) => ({
+              currentQuestion: s.currentQuestion + 1,
+              countdown: readRemainingSeconds(s),
+            })),
           previousQuestion: () =>
             set((s) => ({
               currentQuestion: Math.max(0, s.currentQuestion - 1),
+              countdown: readRemainingSeconds(s),
             })),
-          setCurrentQuestion: (currentQuestion) => set({ currentQuestion }),
+          setCurrentQuestion: (currentQuestion) =>
+            set((s) => ({
+              currentQuestion,
+              countdown: readRemainingSeconds(s),
+            })),
           setSubmitted: (submitted) => set({ submitted }),
           timeEnded: async () => {
             const state = get();
-            if (state.submitted || state.timeEnd) {
+            if (state.submitted || state.timeEnd || state.loading) {
               return;
             }
 
-            set({ timeEnd: true });
+            set({ timeEnd: true, countdown: readRemainingSeconds(state) });
 
             await get().actions.submitPractice();
           },
@@ -122,15 +157,28 @@ export const usePracticeStore = create<
           setResultsFeedback: (resultsFeedback) => set({ resultsFeedback }),
           setSubmitPopup: (v) => set({ submitPopup: v }),
           selectAnswer: ({ questionId, selectedOption, subject }) =>
-            set(
-              (s) => selectAnswer(s, questionId, selectedOption, subject) || {},
-            ),
+            set((s) => {
+              const patch = selectAnswer(
+                s,
+                questionId,
+                selectedOption,
+                subject,
+              );
+              return patch
+                ? { ...patch, countdown: readRemainingSeconds(s) }
+                : {};
+            }),
           setQuestions: (payload) => set((s) => setQuestions(s, payload)),
           submitPractice: async () => {
             const state = get();
 
-            if (state.submitted) {
+            if (state.submitted || state.loading) {
               return;
+            }
+
+            const remaining = readRemainingSeconds(state);
+            if (remaining !== state.countdown) {
+              set({ countdown: remaining });
             }
 
             // Ensure we have a user
@@ -151,6 +199,18 @@ export const usePracticeStore = create<
             set((s) => setUnattemptedQuestions(s, subject, questionId)),
           setPendingReview: (pendingReview) => set({ pendingReview }),
           setSelectedSubject: (selectedSubject) => set({ selectedSubject }),
+          persistSession: (seconds) =>
+            set((s) => ({
+              countdown: normalizeSeconds(seconds) ?? readRemainingSeconds(s),
+            })),
+          resumeSavedSession: async () => {
+            await usePracticeStore.persist.rehydrate();
+            set({ hasHydrated: true });
+          },
+          discardSavedSession: () => {
+            usePracticeStore.persist.clearStorage();
+            set({ ...initialState });
+          },
           reset: () => {
             usePracticeStore.persist.clearStorage();
             set({ ...initialState });
@@ -183,6 +243,7 @@ export const usePracticeStore = create<
         partialize: (state) => ({
           initialCountdown: state.initialCountdown,
           countdown: state.countdown,
+          currentQuestion: state.currentQuestion,
           duration: state.duration,
           selectedAnswers: state.selectedAnswers,
           aiReviews: state.aiReviews,
@@ -252,3 +313,34 @@ export const useSubjectScores = () => usePracticeStore((s) => s.subjectScores);
 export const usePendingReview = () => usePracticeStore((s) => s.pendingReview);
 export const useFetchData = () => usePracticeStore((s) => s.fetchData);
 const _useFetchProgress = () => usePracticeStore((s) => s.fetchProgress);
+
+/** True only for an in-progress, persisted paper with at least one answer. */
+export const useHasUnfinishedSession = () =>
+  usePracticeStore(
+    (s) =>
+      !s.submitted &&
+      !s.timeEnd &&
+      Object.keys(s.selectedAnswers ?? {}).length > 0,
+  );
+
+/** Store-level submit failure copy, surfaced in the submit dialog. */
+export const usePracticeError = () => usePracticeStore((s) => s.error);
+
+/**
+ * Shared keyboard guard: shortcuts must never fire while the user is typing.
+ * Accepts an EventTarget so it can be used directly as a useKey predicate.
+ */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el || typeof el.tagName !== "string") return false;
+  if (
+    el.tagName === "INPUT" ||
+    el.tagName === "TEXTAREA" ||
+    el.tagName === "SELECT"
+  ) {
+    return true;
+  }
+  return Boolean(
+    el.isContentEditable || el.closest?.('[contenteditable="true"]'),
+  );
+}

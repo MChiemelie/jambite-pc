@@ -100,16 +100,49 @@ export async function getJwt(): Promise<string | null> {
   }
 }
 
+/**
+ * Result of a remote session check. `unauthorized` is an explicit 401 (the
+ * session was rejected); `offline` means the check could not be completed.
+ * They are kept apart so callers never turn a network blip into "session lost".
+ */
+type SessionLookup =
+  | { status: "authenticated"; user: Record<string, unknown> }
+  | { status: "anonymous" }
+  | { status: "unauthorized" }
+  | { status: "offline" };
+
+function classifySessionFailure(error: any): SessionLookup {
+  const code = error?.code ?? error?.status ?? error?.response?.status;
+  const message = String(error?.message ?? "").toLowerCase();
+  if (
+    code === 401 ||
+    message.includes("unauthorized") ||
+    message.includes("missing scope")
+  ) {
+    return { status: "unauthorized" };
+  }
+  return { status: "offline" };
+}
+
+/** Checks the remote session while preserving the reason for a failure. */
+export async function getSessionWithStatus(): Promise<SessionLookup> {
+  try {
+    const res = await (authClient as any).getSession();
+    if (res?.error) return classifySessionFailure(res.error);
+    const user = res?.data?.user;
+    return user
+      ? { status: "authenticated", user: user as Record<string, unknown> }
+      : { status: "anonymous" };
+  } catch (error) {
+    return classifySessionFailure(error);
+  }
+}
+
 /** Fetches the signed-in user, or null when there is no session / network fails. */
 export async function getSessionAccount(): Promise<Record<
   string,
   unknown
 > | null> {
-  try {
-    const res = await (authClient as any).getSession();
-    const user = res?.data?.user;
-    return user ? (user as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
+  const result = await getSessionWithStatus();
+  return result.status === "authenticated" ? result.user : null;
 }

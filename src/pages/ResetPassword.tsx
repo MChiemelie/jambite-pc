@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  AuthBrand,
+  AuthButton,
   AuthError,
-  AuthField,
   AuthHeading,
-  AuthLayout,
-} from "@/components/jambite/auth";
-import { AppButton, SurfaceCard } from "@/components/jambite/ui";
+  AuthPasswordField,
+} from "@/components/auth/AuthPrimitives";
+import { AuthShell } from "@/components/auth/AuthShell";
 import { formatAuthErrorMessage } from "@/helpers/auth-error";
 import { useAuthStore } from "@/stores/auth";
 
+/** Mobile's reset screen — no separate set-password screen exists. */
 export default function ResetPasswordPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -36,55 +36,66 @@ export default function ResetPasswordPage() {
     setError(null);
     try {
       await resetPassword(email, otp, password);
-      navigate("/auth");
-    } catch (err: any) {
-      setError(formatAuthErrorMessage(err, "Failed to reset the password."));
+      navigate("/auth", { replace: true });
+    } catch (err) {
+      setError(
+        formatAuthErrorMessage(
+          err,
+          "Could not reset your password. Try again.",
+        ),
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <AuthLayout>
-      <AuthBrand />
+    <AuthShell image="setting">
+      <div className="auth-card">
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!loading) void handleReset();
+          }}
+        >
+          <div className="auth-stack">
+            <AuthHeading
+              title="Reset your password"
+              subtitle={`Create a new password for ${email}.`}
+              image="setting"
+            />
 
-      <SurfaceCard>
-        <div className="flex flex-col gap-4">
-          <AuthHeading
-            title="Reset your password"
-            subtitle={`Create a new password for ${email}.`}
-          />
+            <AuthPasswordField
+              id="password"
+              label="Password"
+              value={password}
+              onChange={setPassword}
+              placeholder="••••••••"
+              autoComplete="new-password"
+              disabled={loading}
+            />
 
-          <AuthField
-            id="password"
-            label="New password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Your new password"
-            autoComplete="new-password"
-          />
+            <AuthPasswordField
+              id="confirm"
+              label="Confirm password"
+              value={confirm}
+              onChange={setConfirm}
+              placeholder="••••••••"
+              autoComplete="new-password"
+              disabled={loading}
+            />
 
-          <AuthField
-            id="confirm"
-            label="Confirm new password"
-            type="password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            placeholder="Repeat your new password"
-            autoComplete="new-password"
-          />
+            <AuthError message={error} />
 
-          <AuthError message={error} />
-
-          <AppButton
-            label={loading ? "Resetting..." : "Reset password"}
-            loading={loading}
-            disabled={loading}
-            onPress={handleReset}
-          />
-        </div>
-      </SurfaceCard>
-    </AuthLayout>
+            <AuthButton
+              label={loading ? "Resetting..." : "Reset password"}
+              type="submit"
+              busy={loading}
+            />
+          </div>
+        </form>
+      </div>
+    </AuthShell>
   );
 }

@@ -112,7 +112,7 @@ export default function Calculator() {
       </DialogTrigger>
       <DialogContent className="w-[90%] bg-surface-alt sm:max-w-[425px]">
         <DialogHeader>
-          <DialogTitle className="hidden"></DialogTitle>
+          <DialogTitle className="sr-only">Calculator</DialogTitle>
         </DialogHeader>
         <CalculatorCode />
       </DialogContent>

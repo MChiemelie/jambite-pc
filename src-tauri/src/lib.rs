@@ -1,19 +1,24 @@
+mod db_transaction;
 mod oauth;
+mod secure_crypto;
+mod secure_store;
+
+use db_transaction::SqlStatement;
 
 use machineid_rs::{Encryption, HWIDComponent, IdBuilder};
-use oauth::OAuthFlowHandle;
+use oauth::OAuthFlowRegistry;
+use serde::Serialize;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
-use tauri::{AppHandle, Manager, State};
 use std::collections::HashMap;
 use std::sync::Mutex;
-use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
 use tokio::time::{sleep, Duration};
+use url::Url;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AppVersionInfo {
     version: String,
-    build_number: String,
     major_version: i32,
 }
 
@@ -27,14 +32,52 @@ struct AuthFetchResponse {
 struct AppState {
     pool: Mutex<Option<SqlitePool>>,
     auth_cookies: Mutex<HashMap<String, String>>,
-    oauth: Mutex<Option<OAuthFlowHandle>>,
+    /// Set when the encrypted cookie jar could not be loaded at startup. Any
+    /// auth command then fails closed instead of running with an empty jar.
+    store_error: Mutex<Option<String>>,
+    oauth: OAuthFlowRegistry,
 }
 
-/// Parses one `Set-Cookie` header value into the cookie jar.
-/// Respects `Max-Age=0` / expired `Expires` by removing the cookie.
+fn pool_of(state: &AppState) -> Result<SqlitePool, String> {
+    let guard = state.pool.lock().map_err(|_| "Failed to lock state")?;
+    guard
+        .as_ref()
+        .ok_or_else(|| "Database pool not initialized".to_string())
+        .cloned()
+}
+
+fn store_error_of(state: &AppState) -> Result<(), String> {
+    let guard = state.store_error.lock().map_err(|_| "Failed to lock state")?;
+    match guard.as_ref() {
+        Some(error) => Err(error.clone()),
+        None => Ok(()),
+    }
+}
+
+/// Parses an HTTP date (`Expires` attribute) without adding a date crate.
+fn parse_http_date(value: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
+    let value = value.trim();
+    if let Ok(date) = DateTime::parse_from_rfc2822(value) {
+        return Some(date.with_timezone(&Utc));
+    }
+    // IMF-fixdate with a named UTC zone: "Sun, 06 Nov 1994 08:49:37 GMT".
+    let (rest, zone) = value.rsplit_once(' ')?;
+    if !matches!(zone, "GMT" | "UTC" | "UT") {
+        return None;
+    }
+    NaiveDateTime::parse_from_str(rest, "%a, %d %b %Y %H:%M:%S")
+        .ok()
+        .map(|date| Utc.from_utc_datetime(&date))
+}
+
+/// Parses one `Set-Cookie` header into the jar. Deletion is recognised from
+/// `Max-Age<=0` (any non-positive value, not just `0`) and from an `Expires`
+/// date that is in the past, not just the Unix epoch string.
 fn parse_set_cookie(header: &str, cookies: &mut HashMap<String, String>) {
-    let Some((pair, attributes)) = header.split_once(';') else {
-        return;
+    let (pair, attributes) = match header.split_once(';') {
+        Some((pair, attributes)) => (pair, attributes),
+        None => (header, ""),
     };
     let Some((name, value)) = pair.split_once('=') else {
         return;
@@ -43,12 +86,28 @@ fn parse_set_cookie(header: &str, cookies: &mut HashMap<String, String>) {
     if name.is_empty() {
         return;
     }
-    let lower = attributes.to_lowercase();
-    let expired = lower.contains("max-age=0")
-        || lower.contains("max-age=") && lower.contains("max-age=0")
-        || lower.contains("expires=thu, 01 jan 1970")
-        || lower.contains("expires=wed, 01 jan 1970")
-        || lower.contains("expires=thu, 01 jan 1970");
+
+    let mut expired = false;
+    for attribute in attributes.split(';') {
+        let mut parts = attribute.trim().splitn(2, '=');
+        let key = parts.next().unwrap_or("").trim();
+        let value = parts.next().unwrap_or("").trim();
+        if key.eq_ignore_ascii_case("max-age") {
+            if let Ok(age) = value.parse::<i64>() {
+                if age <= 0 {
+                    expired = true;
+                }
+            }
+        } else if key.eq_ignore_ascii_case("expires") {
+            if parse_http_date(value)
+                .map(|date| date <= chrono::Utc::now())
+                .unwrap_or(false)
+            {
+                expired = true;
+            }
+        }
+    }
+
     if expired {
         cookies.remove(name);
     } else {
@@ -56,17 +115,106 @@ fn parse_set_cookie(header: &str, cookies: &mut HashMap<String, String>) {
     }
 }
 
+/// Better Auth origin: default production host with optional runtime override.
+fn configured_better_auth_url() -> String {
+    std::env::var("JAMBITE_BETTER_AUTH_URL")
+        .or_else(|_| std::env::var("VITE_BETTER_AUTH_URL"))
+        .ok()
+        .or_else(|| option_env!("VITE_BETTER_AUTH_URL").map(str::to_string))
+        .unwrap_or_else(|| "https://jambite.app".to_string())
+}
+
+fn better_auth_base() -> Result<Url, String> {
+    let raw = configured_better_auth_url();
+    let base = Url::parse(raw.trim_end_matches('/'))
+        .map_err(|_| "Invalid Better Auth URL configuration".to_string())?;
+    if base.scheme() != "https" {
+        return Err("Better Auth URL must use https".to_string());
+    }
+    Ok(base)
+}
+
+/// Accept only https on the configured host (and no credentials/userinfo).
+fn validate_auth_url(raw: &str, base: &Url) -> Result<Url, String> {
+    let target = Url::parse(raw).map_err(|_| "Invalid auth request URL".to_string())?;
+    if target.scheme() != "https" {
+        return Err("Only https auth requests are allowed".to_string());
+    }
+    if !target.username().is_empty() || target.password().is_some() {
+        return Err("Credentials in auth URLs are not allowed".to_string());
+    }
+    if base.host_str().is_none() || target.host_str() != base.host_str() {
+        return Err("Auth request host is not allowed".to_string());
+    }
+    if target.port_or_known_default() != base.port_or_known_default() {
+        return Err("Auth request port is not allowed".to_string());
+    }
+    Ok(target)
+}
+
+/// Derives `Origin` from the configured host; never hardcode it.
+fn origin_for(base: &Url) -> String {
+    let host = base.host_str().unwrap_or("");
+    match base.port() {
+        Some(port) => format!("{}://{}:{}", base.scheme(), host, port),
+        None => format!("{}://{}", base.scheme(), host),
+    }
+}
+
+/// Hop-by-hop and forbidden headers the webview must not inject into a
+/// proxied request. `Authorization` stays allowed: the Better Auth JWT plugin
+/// may legitimately send it and no cookie/secret is derived from it here.
+fn is_forbidden_request_header(name: &str) -> bool {
+    matches!(
+        name,
+        "host"
+            | "content-length"
+            | "origin"
+            | "referer"
+            | "cookie"
+            | "cookie2"
+            | "set-cookie"
+            | "connection"
+            | "proxy-connection"
+            | "keep-alive"
+            | "transfer-encoding"
+            | "upgrade"
+            | "te"
+            | "trailer"
+            | "proxy-authenticate"
+            | "proxy-authorization"
+            | "date"
+            | "expect"
+            | "via"
+    )
+}
+
+/// Formats the first 16 ASCII-hex characters of a raw machine ID as
+/// `XXXX-XXXX-XXXX-XXXX` (uppercase). Pure so the contract is testable.
+fn format_product_id(raw: &str) -> Result<String, String> {
+    let bytes = raw.as_bytes();
+    if bytes.len() < 16 {
+        return Err("Machine ID is too short to derive a Product ID".to_string());
+    }
+    if !bytes[..16].iter().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Machine ID must be hexadecimal".to_string());
+    }
+    // All 16 leading bytes are ASCII, so byte index 16 is a char boundary.
+    let hex = raw[..16].to_uppercase();
+    Ok(format!(
+        "{}-{}-{}-{}",
+        &hex[0..4], &hex[4..8], &hex[8..12], &hex[12..16]
+    ))
+}
+
 fn get_device_id(_app: &AppHandle) -> Result<String, String> {
     let mut builder = IdBuilder::new(Encryption::SHA256);
     builder.add_component(HWIDComponent::SystemID);
 
-    builder
+    let id = builder
         .build("jambite")
-        .map(|id| {
-            let raw = id[0..16].to_uppercase();
-            format!("{}-{}-{}-{}", &raw[0..4], &raw[4..8], &raw[8..12], &raw[12..16])
-        })
-        .map_err(|e| format!("Failed to generate Product ID: {:?}", e))
+        .map_err(|e| format!("Failed to generate Product ID: {:?}", e))?;
+    format_product_id(&id)
 }
 
 #[tauri::command]
@@ -78,27 +226,19 @@ fn get_product_id(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 fn get_app_version() -> Result<AppVersionInfo, String> {
     let version = env!("CARGO_PKG_VERSION");
-    let major_str = version.split('.').next().unwrap_or("2026");
-    let parsed_major = major_str.parse::<i32>().unwrap_or(2026);
-    let major_version = if parsed_major < 2026 { 2026 } else { parsed_major };
-
-    let build_number = option_env!("VERGEN_BUILD_TIMESTAMP")
-        .unwrap_or(&chrono::Utc::now().timestamp().to_string())
-        .to_string();
+    let major_str = version.split('.').next().unwrap_or("");
+    let major_version = major_str
+        .parse::<i32>()
+        .map_err(|_| format!("Invalid major version in CARGO_PKG_VERSION: {version}"))?;
 
     Ok(AppVersionInfo {
         version: version.to_string(),
-        build_number,
         major_version,
     })
 }
 
-/// Proxies a Better Auth request through the desktop app.
-///
-/// Why: the webview origin (`http://tauri.localhost` / `http://localhost:4000`)
-/// is not a trusted Better Auth origin, and the browser hides `Set-Cookie`
-/// from JavaScript. This command carries the session cookie jar in Rust and
-/// presents the backend's own origin, so the Better Auth client works.
+/// Proxies a Better Auth request through the desktop app. The cookie jar is
+/// encrypted at rest and reloaded at startup; any store failure is fatal here.
 #[tauri::command]
 async fn auth_fetch(
     state: State<'_, AppState>,
@@ -107,43 +247,39 @@ async fn auth_fetch(
     headers: Option<HashMap<String, String>>,
     body: Option<String>,
 ) -> Result<AuthFetchResponse, String> {
+    store_error_of(&state)?;
+    let base = better_auth_base()?;
+    let target = validate_auth_url(&url, &base)?;
+
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|e| format!("auth_fetch client error: {}", e))?;
-
+        .map_err(|_| "auth_fetch client error".to_string())?;
     let request_method = reqwest::Method::from_bytes(method.as_bytes())
-        .map_err(|e| format!("auth_fetch method error: {}", e))?;
+        .map_err(|_| "auth_fetch method error".to_string())?;
 
-    let mut request = client.request(request_method, &url);
-
-    // The backend checks Origin against trustedOrigins. The PC is a native
-    // client, so present the backend's own origin.
-    request = request.header("Origin", "https://jambite.app");
+    let mut request = client.request(request_method, target);
+    request = request.header("Origin", origin_for(&base));
 
     if let Some(headers) = headers {
         for (key, value) in headers {
-            let lower = key.to_lowercase();
-            if matches!(
-                lower.as_str(),
-                "host" | "content-length" | "origin" | "cookie" | "set-cookie"
-            ) {
+            if is_forbidden_request_header(&key.to_lowercase()) {
                 continue;
             }
             request = request.header(key, value);
         }
     }
 
-    {
+    let cookie_header = {
         let cookies = state.auth_cookies.lock().map_err(|_| "auth cookie lock")?;
-        let cookie_header = cookies
+        cookies
             .iter()
             .map(|(name, value)| format!("{}={}", name, value))
             .collect::<Vec<_>>()
-            .join("; ");
-        if !cookie_header.is_empty() {
-            request = request.header("Cookie", cookie_header);
-        }
+            .join("; ")
+    };
+    if !cookie_header.is_empty() {
+        request = request.header("Cookie", cookie_header);
     }
 
     if let Some(body) = body {
@@ -153,7 +289,7 @@ async fn auth_fetch(
     let response = request
         .send()
         .await
-        .map_err(|e| format!("auth_fetch request failed: {}", e))?;
+        .map_err(|_| "auth_fetch request failed".to_string())?;
     let status = response.status().as_u16();
 
     let mut out_headers: HashMap<String, String> = HashMap::new();
@@ -173,13 +309,24 @@ async fn auth_fetch(
     let body = response
         .text()
         .await
-        .map_err(|e| format!("auth_fetch body error: {}", e))?;
+        .map_err(|_| "auth_fetch body error".to_string())?;
 
+    let mut cookies = {
+        let guard = state.auth_cookies.lock().map_err(|_| "auth cookie lock")?;
+        guard.clone()
+    };
+    for header in set_cookie_values {
+        parse_set_cookie(&header, &mut cookies);
+    }
+
+    // Persist the updated jar before acknowledging the response. A failure
+    // here makes the whole command fail; we never continue with a jar that
+    // exists only in memory.
+    let pool = pool_of(&state)?;
+    secure_store::save_cookie_jar(&pool, &cookies).await?;
     {
-        let mut cookies = state.auth_cookies.lock().map_err(|_| "auth cookie lock")?;
-        for header in set_cookie_values {
-            parse_set_cookie(&header, &mut cookies);
-        }
+        let mut guard = state.auth_cookies.lock().map_err(|_| "auth cookie lock")?;
+        *guard = cookies;
     }
 
     Ok(AuthFetchResponse {
@@ -189,21 +336,28 @@ async fn auth_fetch(
     })
 }
 
-/// Clears the auth cookie jar (sign out / reset).
+/// Clears the auth cookie jar (sign out / reset) and persists the empty jar.
 #[tauri::command]
 async fn clear_auth_cookies(state: State<'_, AppState>) -> Result<(), String> {
-    let mut cookies = state.auth_cookies.lock().map_err(|_| "auth cookie lock")?;
-    cookies.clear();
+    store_error_of(&state)?;
+    let previous = {
+        let mut guard = state.auth_cookies.lock().map_err(|_| "auth cookie lock")?;
+        std::mem::take(&mut *guard)
+    };
+    let pool = pool_of(&state)?;
+    if let Err(error) = secure_store::save_cookie_jar(&pool, &HashMap::new()).await {
+        // Restore in-memory state so memory and disk do not diverge silently.
+        let mut guard = state.auth_cookies.lock().map_err(|_| "auth cookie lock")?;
+        *guard = previous;
+        return Err(error);
+    }
     Ok(())
 }
 
 /// Drops every local table and restarts the app. Used by the reset flow.
 #[tauri::command]
 async fn reset_app_data(state: State<'_, AppState>, app: AppHandle) -> Result<(), String> {
-    let pool = {
-        let pool_guard = state.pool.lock().map_err(|_| "Failed to lock state")?;
-        pool_guard.as_ref().ok_or("Database pool not initialized")?.clone()
-    };
+    let pool = pool_of(&state)?;
 
     let rows: Vec<(String,)> = sqlx::query_as(
         "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
@@ -258,16 +412,23 @@ async fn reset_app_data(state: State<'_, AppState>, app: AppHandle) -> Result<()
     app.restart();
 }
 
-/// Opens a URL in the system default browser.
+/// Opens a URL in the system default browser. Only Google's authorization
+/// endpoint (or the exact URL generated by a live OAuth flow) is allowed.
 #[tauri::command]
-fn open_url(url: String) -> Result<(), String> {
+fn open_url(state: State<'_, AppState>, url: String) -> Result<(), String> {
+    if !state.oauth.is_allowed_open_url(&url) {
+        return Err("URL is not allowed".to_string());
+    }
     #[cfg(windows)]
     {
+        // Quote the allowlisted URL so cmd never treats `&` in the query as a
+        // command separator.
+        let quoted = format!("\"{}\"", url);
         std::process::Command::new("cmd")
-            .args(["/C", "start", "", &url])
+            .args(["/C", "start", "\"\"", &quoted])
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("open_url failed: {}", e))
+            .map_err(|_| "open_url failed".to_string())
     }
     #[cfg(target_os = "macos")]
     {
@@ -323,28 +484,42 @@ async fn fetch_rss(url: String) -> Result<String, String> {
     Err(last_err)
 }
 
+/// `secure_store_set({key,value})` — value is DPAPI-sealed before SQLite.
+#[tauri::command]
+async fn secure_store_set(
+    state: State<'_, AppState>,
+    key: String,
+    value: String,
+) -> Result<(), String> {
+    let pool = pool_of(&state)?;
+    secure_store::set(&pool, &key, &value).await
+}
+
+/// `secure_store_get({key})` — decrypts on read and migrates legacy plaintext.
+#[tauri::command]
+async fn secure_store_get(
+    state: State<'_, AppState>,
+    key: String,
+) -> Result<Option<String>, String> {
+    let pool = pool_of(&state)?;
+    secure_store::get(&pool, &key).await
+}
+
+#[tauri::command]
+async fn secure_store_delete(state: State<'_, AppState>, key: String) -> Result<(), String> {
+    let pool = pool_of(&state)?;
+    secure_store::delete(&pool, &key).await
+}
+
+// Legacy command names kept as aliases so an older webview cannot silently
+// lose its secrets during a staged rollout.
 #[tauri::command]
 async fn store_secure_secret(
     state: State<'_, AppState>,
     key: String,
     value: String,
 ) -> Result<(), String> {
-    let pool = {
-        let pool_guard = state.pool.lock().map_err(|_| "Failed to lock state")?;
-        pool_guard.as_ref().ok_or("Database pool not initialized")?.clone()
-    };
-
-    let query = "INSERT INTO secure_store (key, value, updated_at) VALUES ($1, $2, CURRENT_TIMESTAMP)
-                 ON CONFLICT(key) DO UPDATE SET value = $2, updated_at = CURRENT_TIMESTAMP";
-
-    sqlx::query(query)
-        .bind(&key)
-        .bind(&value)
-        .execute(&pool)
-        .await
-        .map_err(|e| format!("Failed to store secret: {}", e))?;
-
-    Ok(())
+    secure_store_set(state, key, value).await
 }
 
 #[tauri::command]
@@ -352,41 +527,12 @@ async fn get_secure_secret(
     state: State<'_, AppState>,
     key: String,
 ) -> Result<Option<String>, String> {
-    let pool = {
-        let pool_guard = state.pool.lock().map_err(|_| "Failed to lock state")?;
-        pool_guard.as_ref().ok_or("Database pool not initialized")?.clone()
-    };
-
-    let query = "SELECT value FROM secure_store WHERE key = $1";
-
-    let result = sqlx::query_as::<_, (String,)>(query)
-        .bind(&key)
-        .fetch_optional(&pool)
-        .await
-        .map_err(|e| format!("Failed to get secret: {}", e))?;
-
-    Ok(result.map(|r| r.0))
+    secure_store_get(state, key).await
 }
 
 #[tauri::command]
-async fn delete_secure_secret(
-    state: State<'_, AppState>,
-    key: String,
-) -> Result<(), String> {
-    let pool = {
-        let pool_guard = state.pool.lock().map_err(|_| "Failed to lock state")?;
-        pool_guard.as_ref().ok_or("Database pool not initialized")?.clone()
-    };
-
-    let query = "DELETE FROM secure_store WHERE key = $1";
-
-    sqlx::query(query)
-        .bind(&key)
-        .execute(&pool)
-        .await
-        .map_err(|e| format!("Failed to delete secret: {}", e))?;
-
-    Ok(())
+async fn delete_secure_secret(state: State<'_, AppState>, key: String) -> Result<(), String> {
+    secure_store_delete(state, key).await
 }
 
 /// Resolve the runtime DB and its backup in the same directory Rust uses at startup.
@@ -433,7 +579,10 @@ async fn restore_database_backup(
 
     let options = SqliteConnectOptions::new()
         .filename(&db_path)
-        .create_if_missing(true);
+        .create_if_missing(true)
+        // Contend politely with the plugin's WAL pool instead of surfacing
+        // SQLITE_BUSY when a transaction overlaps another connection.
+        .busy_timeout(std::time::Duration::from_millis(5000));
     let restored = SqlitePool::connect_with(options)
         .await
         .map_err(|e| format!("Failed to reopen restored database: {}", e))?;
@@ -444,8 +593,22 @@ async fn restore_database_backup(
     Ok(())
 }
 
+/// Executes an ordered SQL batch atomically on the Rust-owned pool.
+/// App-defined commands need no capability permission; capabilities govern
+/// plugins and core APIs only.
+#[tauri::command]
+async fn execute_transaction(
+    state: State<'_, AppState>,
+    statements: Vec<SqlStatement>,
+) -> Result<(), String> {
+    let pool = pool_of(&state)?;
+    db_transaction::execute_transaction(&pool, &statements).await
+}
+
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_sql::Builder::default().build())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -461,7 +624,10 @@ pub fn run() {
 
                 let options = SqliteConnectOptions::new()
                     .filename(db_path)
-                    .create_if_missing(true);
+                    .create_if_missing(true)
+                    // The plugin keeps its own WAL pool; wait for locks rather
+                    // than failing with SQLITE_BUSY during a batch.
+                    .busy_timeout(std::time::Duration::from_millis(5000));
 
                 match SqlitePool::connect_with(options).await {
                     Ok(pool) => {
@@ -477,18 +643,32 @@ pub fn run() {
                         .execute(&pool)
                         .await;
 
-                        handle.manage(AppState {
-                            pool: Mutex::new(Some(pool)),
+                        let state = AppState {
+                            pool: Mutex::new(Some(pool.clone())),
                             auth_cookies: Mutex::new(HashMap::new()),
-                            oauth: Mutex::new(None),
-                        });
+                            store_error: Mutex::new(None),
+                            oauth: OAuthFlowRegistry::default(),
+                        };
+                        match secure_store::load_cookie_jar(&pool).await {
+                            Ok(jar) => {
+                                *state.auth_cookies.lock().expect("cookie lock poisoned") = jar;
+                            }
+                            Err(error) => {
+                                *state.store_error.lock().expect("store error lock poisoned") =
+                                    Some(error);
+                            }
+                        }
+                        handle.manage(state);
                     }
                     Err(e) => {
                         eprintln!("Failed to initialize backend SQL pool: {}", e);
                         handle.manage(AppState {
                             pool: Mutex::new(None),
                             auth_cookies: Mutex::new(HashMap::new()),
-                            oauth: Mutex::new(None),
+                            store_error: Mutex::new(Some(
+                                "Database pool not initialized".to_string(),
+                            )),
+                            oauth: OAuthFlowRegistry::default(),
                         });
                     }
                 }
@@ -504,14 +684,195 @@ pub fn run() {
             reset_app_data,
             backup_database,
             restore_database_backup,
+            execute_transaction,
             fetch_rss,
+            secure_store_set,
+            secure_store_get,
+            secure_store_delete,
             store_secure_secret,
             get_secure_secret,
             delete_secure_secret,
             oauth::start_google_oauth,
             oauth::google_oauth_outcome,
+            oauth::cancel_google_oauth,
             oauth::stop_google_oauth
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn jar() -> HashMap<String, String> {
+        let mut cookies = HashMap::new();
+        cookies.insert("session".to_string(), "abc".to_string());
+        cookies
+    }
+
+    #[test]
+    fn parse_set_cookie_handles_max_age_variants() {
+        let mut cookies = jar();
+        parse_set_cookie("session=def; Path=/", &mut cookies);
+        assert_eq!(cookies["session"], "def");
+
+        parse_set_cookie("session=def; Max-Age=0; Path=/", &mut cookies);
+        assert!(!cookies.contains_key("session"));
+
+        cookies.insert("session".to_string(), "abc".to_string());
+        parse_set_cookie("session=def; Max-Age=-1", &mut cookies);
+        assert!(!cookies.contains_key("session"));
+
+        cookies.insert("session".to_string(), "abc".to_string());
+        parse_set_cookie("session=def; MAX-AGE=1; Secure", &mut cookies);
+        assert_eq!(cookies["session"], "def");
+    }
+
+    #[test]
+    fn parse_set_cookie_handles_expires_dates() {
+        let mut cookies = jar();
+        parse_set_cookie(
+            "session=def; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+            &mut cookies,
+        );
+        assert!(!cookies.contains_key("session"));
+
+        cookies.insert("session".to_string(), "abc".to_string());
+        parse_set_cookie(
+            "session=def; Expires=Wed, 01 Jan 2020 00:00:00 GMT",
+            &mut cookies,
+        );
+        assert!(!cookies.contains_key("session"));
+
+        cookies.insert("session".to_string(), "abc".to_string());
+        parse_set_cookie(
+            "session=def; Expires=Wed, 01 Jan 2100 00:00:00 GMT",
+            &mut cookies,
+        );
+        assert_eq!(cookies["session"], "def");
+    }
+
+    #[test]
+    fn parse_set_cookie_keeps_base64_values_and_ignores_empty_names() {
+        let mut cookies = HashMap::new();
+        parse_set_cookie("jwt=a+b/c==; Path=/; HttpOnly", &mut cookies);
+        assert_eq!(cookies["jwt"], "a+b/c==");
+        parse_set_cookie("=orphan; Path=/", &mut cookies);
+        assert_eq!(cookies.len(), 1);
+    }
+
+    #[test]
+    fn auth_url_host_allowlist() {
+        let base = better_auth_base().expect("default config must parse");
+        assert!(validate_auth_url("https://jambite.app/api/auth/session", &base).is_ok());
+        assert!(validate_auth_url(
+            "https://jambite.app:443/api/auth/get-session",
+            &base
+        )
+        .is_ok());
+        assert!(validate_auth_url("https://evil.example/api/auth/session", &base).is_err());
+        assert!(validate_auth_url("http://jambite.app/api/auth/session", &base).is_err());
+        assert!(validate_auth_url("https://jambite.app:8443/api/auth/session", &base).is_err());
+        assert!(validate_auth_url("https://user@jambite.app/api/auth", &base).is_err());
+    }
+
+    #[test]
+    fn origin_is_derived_from_config() {
+        let base = better_auth_base().expect("default config must parse");
+        assert_eq!(origin_for(&base), "https://jambite.app");
+        let dev = Url::parse("https://dev.jambite.app:8443").unwrap();
+        assert_eq!(origin_for(&dev), "https://dev.jambite.app:8443");
+    }
+
+    #[test]
+    fn forbidden_request_headers_are_stripped() {
+        for name in [
+            "Host",
+            "Content-Length",
+            "Origin",
+            "Cookie",
+            "Set-Cookie",
+            "Connection",
+            "Transfer-Encoding",
+            "Proxy-Authorization",
+        ] {
+            assert!(is_forbidden_request_header(&name.to_lowercase()), "{name}");
+        }
+        assert!(!is_forbidden_request_header("content-type"));
+        assert!(!is_forbidden_request_header("authorization"));
+    }
+
+    #[test]
+    fn format_product_id_uses_first_16_hex_chars_of_64_char_id() {
+        let raw = "a1b2c3d4e5f60718293a4b5c6d7e8f900102030405060708090a0b0c0d0e0f00";
+        assert_eq!(raw.len(), 64);
+        assert_eq!(
+            format_product_id(raw).expect("64-char hex id must format"),
+            "A1B2-C3D4-E5F6-0718"
+        );
+    }
+
+    #[test]
+    fn format_product_id_uppercases_lowercase_hex() {
+        assert_eq!(
+            format_product_id("abcdef0123456789").expect("lowercase hex must format"),
+            "ABCD-EF01-2345-6789"
+        );
+    }
+
+    #[test]
+    fn format_product_id_rejects_short_and_non_hex_input() {
+        // One byte short of the required 16.
+        assert!(format_product_id("abcdef012345678").is_err());
+        // Exactly 16 bytes, but the last one is not hex.
+        assert!(format_product_id("abcdef012345678g").is_err());
+        assert!(format_product_id("zzzzzzzzzzzzzzzzzzzz").is_err());
+        // Multi-byte characters must be rejected, not sliced into a panic.
+        assert!(format_product_id("éééééééééééééééé").is_err());
+    }
+}
+
+/// Golden vectors generated from baseline commit 93999ef: proves the
+/// `format_product_id` refactor produces byte-identical ProductIds.
+#[cfg(test)]
+mod product_id_golden_tests {
+    use super::*;
+
+    #[test]
+    fn format_product_id_matches_baseline_93999ef() {
+        let vectors: &[(&str, &str, &str)] = &[
+        ("all_zeroes", "0000000000000000000000000000000000000000000000000000000000000000", "0000-0000-0000-0000"),
+        ("all_lower_f", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "FFFF-FFFF-FFFF-FFFF"),
+        ("all_upper_f", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", "FFFF-FFFF-FFFF-FFFF"),
+        ("all_digits", "0123456789012345678901234567890123456789012345678901234567890123", "0123-4567-8901-2345"),
+        ("seq_lower_hex", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "0123-4567-89AB-CDEF"),
+        ("seq_upper_hex", "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF", "0123-4567-89AB-CDEF"),
+        ("mixed_case_seq", "aAbBcCdDeEfF0123456789aAbBcCdDeEfF0123456789aAbBcCdDeEfF01234567", "AABB-CCDD-EEFF-0123"),
+        ("lower_letters_only", "abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd", "ABCD-EFAB-CDEF-ABCD"),
+        ("upper_letters_only", "ABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD", "ABCD-EFAB-CDEF-ABCD"),
+        ("digits_descending", "9876543210987654321098765432109876543210987654321098765432109876", "9876-5432-1098-7654"),
+        ("lower16_then_zeroes", "a1b2c3d4e5f60718000000000000000000000000000000000000000000000000", "A1B2-C3D4-E5F6-0718"),
+        ("upper16_then_ffff", "A1B2C3D4E5F60718FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", "A1B2-C3D4-E5F6-0718"),
+        ("digits16_then_letters", "0123456789012345abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdef", "0123-4567-8901-2345"),
+        ("f0_first16_then_mixed", "f0f0f0f0f0f0f0f0a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718", "F0F0-F0F0-F0F0-F0F0"),
+        ("repo_existing_test_vec", "a1b2c3d4e5f60718293a4b5c6d7e8f900102030405060708090a0b0c0d0e0f00", "A1B2-C3D4-E5F6-0718"),
+        ("seeded_random_lower", "696577a835e6369c7237b8824a03390cab2c9ab62a663deaad952a25fe5ba463", "6965-77A8-35E6-369C"),
+        ("seeded_random_upper", "696577A835E6369C7237B8824A03390CAB2C9AB62A663DEAAD952A25FE5BA463", "6965-77A8-35E6-369C"),
+        ("seeded_random_mixed", "696577a835e6369C7237b8824A03390CaB2C9Ab62A663DeAaD952A25fE5Ba463", "6965-77A8-35E6-369C"),
+        ("deadbeef_lower", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef", "DEAD-BEEF-DEAD-BEEF"),
+        ("deadbeef_upper", "DEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEF", "DEAD-BEEF-DEAD-BEEF"),
+        ("cafe_babe_mixed", "cafeBABEcafeBABEcafeBABEcafeBABEcafeBABEcafeBABEcafeBABEcafeBABE", "CAFE-BABE-CAFE-BABE"),
+        ("zeroes16_then_ffff", "0000000000000000ffffffffffffffffffffffffffffffffffffffffffffffff", "0000-0000-0000-0000"),
+        ("ffff16_then_zeroes", "ffffffffffffffff000000000000000000000000000000000000000000000000", "FFFF-FFFF-FFFF-FFFF"),
+        ("alternating_case_blocks", "aAaAaAaAaAaAaAaA0000000000000000fFfFfFfFfFfFfFfF9999999999999999", "AAAA-AAAA-AAAA-AAAA"),
+        ("odd_mix_tail_focused", "9aBcDeF012345678Ff00eEFf00eEFf00eEFf00eEFf00eEFf00eEFf00eEFf00eE", "9ABC-DEF0-1234-5678"),
+        ];
+        assert_eq!(vectors.len(), 25);
+        for (name, input, expected) in vectors {
+            let actual = format_product_id(input)
+                .unwrap_or_else(|e| panic!("{name}: format_product_id failed: {e}"));
+            assert_eq!(actual, *expected, "golden vector '{name}'");
+        }
+    }
 }

@@ -1,5 +1,7 @@
+import type { Update } from "@tauri-apps/plugin-updater";
 import { Award, RefreshCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import OfflineBanner from "@/components/custom/offline-banner";
 import WhatsAppFloat from "@/components/custom/whatsapp-float";
 import {
   DashboardGreeting,
@@ -7,20 +9,21 @@ import {
   StreakCard,
   WordOfDayCard,
 } from "@/components/dashboard";
-import { SelectSubjects } from "@/components/forms";
 import {
-  type AnnualEditionInfo,
   AnnualEditionUpdateModal,
   AppButton,
   EmptyState,
   LoadingBlock,
   SurfaceCard,
+  UpdateAvailableModal,
 } from "@/components/jambite";
 import { calculateAnalytics } from "@/helpers/analytics";
 import { calculateStreaks } from "@/helpers/streak";
 import { checkForAppUpdates } from "@/services/app-update";
 import { getUserData } from "@/services/user";
 import { getWordFeed } from "@/services/words";
+import type { AnnualEditionInfo } from "@/types/update";
+import { SelectSubjects } from "./Subjects";
 
 export default function Dashboard() {
   const [loading, setLoading] = useState(true);
@@ -36,6 +39,12 @@ export default function Dashboard() {
   const [wordIndex, setWordIndex] = useState(0);
   const [updateInfo, setUpdateInfo] = useState<AnnualEditionInfo | null>(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<{
+    update: Update;
+    version: string;
+  } | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -83,13 +92,47 @@ export default function Dashboard() {
 
   useEffect(() => {
     loadDashboard();
-    checkForAppUpdates().then((info) => {
-      if (info?.isNewAnnualEdition) {
-        setUpdateInfo(info);
-        setShowUpdateModal(true);
-      }
-    });
+    let cancelled = false;
+    checkForAppUpdates()
+      .then((result) => {
+        if (cancelled) {
+          if (result.status === "ready") void result.update.close();
+          return;
+        }
+        if (result.status === "annual") {
+          setUpdateInfo(result.info);
+          setShowUpdateModal(true);
+        } else if (result.status === "ready") {
+          setAvailableUpdate({
+            update: result.update,
+            version: result.version,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [loadDashboard]);
+
+  const dismissUpdate = () => {
+    if (availableUpdate) void availableUpdate.update.close();
+    setAvailableUpdate(null);
+    setUpdateError(null);
+  };
+
+  const installUpdate = async () => {
+    if (!availableUpdate || installing) return;
+    setInstalling(true);
+    setUpdateError(null);
+    try {
+      // On Windows this exits the app and hands over to the NSIS installer.
+      await availableUpdate.update.downloadAndInstall();
+    } catch {
+      setUpdateError("Update failed. Try again later.");
+      setInstalling(false);
+    }
+  };
 
   if (loading && !analytics) {
     return <LoadingBlock label="Setting up dashboard..." />;
@@ -131,6 +174,7 @@ export default function Dashboard() {
 
   return (
     <div className="relative mx-auto flex w-full flex-col gap-6 overflow-auto px-4 py-2">
+      <OfflineBanner />
       <div className="flex flex-col lg:flex-row gap-4">
         <div className="flex flex-row lg:flex-col gap-4 lg:w-[40%] w-full bg-yellow-400 justify-center lg:justify-between">
           <SurfaceCard>
@@ -193,6 +237,14 @@ export default function Dashboard() {
         visible={showUpdateModal}
         updateInfo={updateInfo}
         onDismiss={() => setShowUpdateModal(false)}
+      />
+      <UpdateAvailableModal
+        visible={availableUpdate !== null}
+        version={availableUpdate?.version ?? ""}
+        installing={installing}
+        error={updateError}
+        onInstall={() => void installUpdate()}
+        onDismiss={dismissUpdate}
       />
     </div>
   );

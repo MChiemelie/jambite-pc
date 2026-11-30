@@ -15,7 +15,9 @@ import {
 } from "@/components/shadcn/dialog";
 import { Spinner } from "@/components/shadcn/spinner";
 import {
+  isTypingTarget,
   usePracticeActions,
+  usePracticeError,
   useSubmitPopup,
   useSubmitted,
   useTimeEnd,
@@ -25,6 +27,7 @@ export default function SubmitButton() {
   const submitted = useSubmitted();
   const timeEnd = useTimeEnd();
   const open = useSubmitPopup();
+  const storeError = usePracticeError();
   const { setSubmitPopup, submitPractice } = usePracticeActions();
 
   const [loading, setLoading] = useState(false);
@@ -137,21 +140,32 @@ export default function SubmitButton() {
   };
 
   const handleConfirm = () => {
-    if (open && !submitted) {
+    if (open && !submitted && !loading) {
       submit();
     }
   };
 
-  const handleCancel = () => {
-    if (open && !submitted) {
-      closePopup();
-    }
-  };
-
-  useKey("s", openPopup, undefined, [openPopup]);
-  useKey("e", openPopup, undefined, [openPopup]);
-  useKey("y", handleConfirm, undefined, [handleConfirm]);
-  useKey("n", handleCancel, undefined, [handleCancel]);
+  useKey(
+    (e: KeyboardEvent) =>
+      !isTypingTarget(e.target) && e.key.toLowerCase() === "s",
+    openPopup,
+    undefined,
+    [openPopup],
+  );
+  useKey(
+    (e: KeyboardEvent) =>
+      !isTypingTarget(e.target) && e.key.toLowerCase() === "e",
+    openPopup,
+    undefined,
+    [openPopup],
+  );
+  useKey(
+    (e: KeyboardEvent) =>
+      !isTypingTarget(e.target) && e.key.toLowerCase() === "y",
+    handleConfirm,
+    undefined,
+    [handleConfirm, loading],
+  );
 
   const title = timeEnd
     ? "⌛Your time is up!"
@@ -161,7 +175,7 @@ export default function SubmitButton() {
 
   const image = timeEnd
     ? "/assets/time-up.svg"
-    : submitted && "/assets/submitted.svg";
+    : submitted && "/images/icons/ribbon.png";
 
   const description = submitted
     ? "Congratulations! Your Practice has been submitted successfully."
@@ -202,9 +216,9 @@ export default function SubmitButton() {
           </DialogDescription>
         </DialogHeader>
 
-        {error && (
+        {(error ?? storeError) && (
           <div className="w-full rounded-2xl border border-danger-text bg-danger-bg p-3 text-center text-danger-text">
-            {error}
+            {error ?? storeError}
           </div>
         )}
 

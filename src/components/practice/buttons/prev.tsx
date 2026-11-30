@@ -1,7 +1,11 @@
 "use client";
 
 import { useKey } from "react-use";
-import { useCurrentQuestion, usePracticeActions } from "@/stores/practice";
+import {
+  isTypingTarget,
+  useCurrentQuestion,
+  usePracticeActions,
+} from "@/stores/practice";
 
 export default function PreviousQuestionButton() {
   const currentQuestion = useCurrentQuestion();
@@ -12,7 +16,19 @@ export default function PreviousQuestionButton() {
     if (currentQuestion > 0) previousQuestion();
   };
 
-  useKey("p", handlePreviousQuestion, undefined, [currentQuestion]);
+  useKey(
+    (e: KeyboardEvent) =>
+      !isTypingTarget(e.target) && e.key.toLowerCase() === "p",
+    handlePreviousQuestion,
+    undefined,
+    [currentQuestion],
+  );
+  useKey(
+    (e: KeyboardEvent) => !isTypingTarget(e.target) && e.key === "ArrowLeft",
+    handlePreviousQuestion,
+    undefined,
+    [currentQuestion],
+  );
 
   return (
     <button

@@ -87,28 +87,29 @@ function normalizeQuestion(raw: RawQuestion): AppQuestion {
   };
 }
 
+/** Parse once, at setup mount, so the first practice start has no parse cost. */
+export async function warmQuestionBank(): Promise<number> {
+  const bank = await loadQuestionBank();
+  return bank.length;
+}
+
 async function getPracticeQuestions(
   subjects: string[],
   year: string,
 ): Promise<Record<string, AppQuestion[]>> {
-  try {
-    const bank = await loadQuestionBank();
-    const safeYear = String(year);
-    const wantedSubjects = new Set(subjects.map((s) => s.trim().toLowerCase()));
-    const result: Record<string, AppQuestion[]> = {};
+  const bank = await loadQuestionBank();
+  const safeYear = String(year);
+  const wantedSubjects = new Set(subjects.map((s) => s.trim().toLowerCase()));
+  const result: Record<string, AppQuestion[]> = {};
 
-    for (const q of bank) {
-      const subj = q.subject || "";
-      if (!wantedSubjects.has(subj) || q.examyear !== safeYear) continue;
-      if (!result[subj]) result[subj] = [];
-      result[subj].push(q);
-    }
-
-    return result;
-  } catch (error) {
-    console.error("getPracticeQuestions error", error);
-    return {};
+  for (const q of bank) {
+    const subj = q.subject || "";
+    if (!wantedSubjects.has(subj) || q.examyear !== safeYear) continue;
+    if (!result[subj]) result[subj] = [];
+    result[subj].push(q);
   }
+
+  return result;
 }
 
 export async function resolvePracticeQuestions(

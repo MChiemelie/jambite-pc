@@ -15,7 +15,15 @@ export function KeyboardShortcutsDialog() {
           className="inline-flex items-center justify-center gap-2 rounded-2xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
           aria-label="View keyboard shortcuts"
         >
-          <span>⌨️</span>
+          <span>
+            <img
+              src="/images/icons/computer.png"
+              alt=""
+              width={18}
+              height={18}
+              className="h-5 w-5 object-contain"
+            />
+          </span>
           <span>Keyboard Shortcuts</span>
         </button>
       </DialogTrigger>
@@ -83,11 +91,16 @@ export function KeyboardShortcutsDialog() {
             </div>
 
             <div className="flex items-center gap-3 py-2">
-              <kbd className="min-w-[28px] rounded-lg border border-border bg-card px-2 py-1 text-center font-mono text-xs font-semibold text-foreground shadow-sm">
-                R
-              </kbd>
+              <div className="flex gap-1">
+                <kbd className="min-w-[28px] rounded-lg border border-border bg-card px-2 py-1 text-center font-mono text-xs font-semibold text-foreground shadow-sm">
+                  ←
+                </kbd>
+                <kbd className="min-w-[28px] rounded-lg border border-border bg-card px-2 py-1 text-center font-mono text-xs font-semibold text-foreground shadow-sm">
+                  →
+                </kbd>
+              </div>
               <span className="text-sm text-muted-foreground">
-                Review answers
+                Previous / next question
               </span>
             </div>
           </div>

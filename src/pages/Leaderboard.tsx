@@ -1,5 +1,6 @@
 import { Award, RefreshCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import OfflineBanner from "@/components/custom/offline-banner";
 import {
   AppButton,
   EmptyState,
@@ -65,6 +66,7 @@ export default function LeaderboardPage() {
 
   return (
     <div className="relative mx-auto flex w-full flex-col gap-6 overflow-auto px-4 py-2">
+      <OfflineBanner />
       <SurfaceCard>
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between">

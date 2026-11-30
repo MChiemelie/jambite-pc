@@ -1,66 +1,45 @@
-import { invoke } from "@tauri-apps/api/core";
-import type { AnnualEditionInfo } from "@/components/jambite";
-import { APP_URL } from "@/libraries/config";
+import { check, type Update } from "@tauri-apps/plugin-updater";
+import { compareMajorVersions } from "@/helpers/version";
+import type { AnnualEditionInfo } from "@/types/update";
 
-const VERSION_API_URL = `${APP_URL}/api/version`;
+type UpdateCheckResult =
+  | { status: "none" }
+  | { status: "annual"; info: AnnualEditionInfo }
+  | { status: "ready"; update: Update; version: string };
 
-function getMajorVersion(version: string): number {
-  const parts = version.split(".");
-  return Number.parseInt(parts[0], 10) || 1;
-}
-
-function isVersionHigher(latest: string, current: string): boolean {
-  const parseParts = (v: string) =>
-    v.split(".").map((p) => Number.parseInt(p, 10) || 0);
-  const [lMaj = 0, lMin = 0, lPatch = 0] = parseParts(latest);
-  const [cMaj = 0, cMin = 0, cPatch = 0] = parseParts(current);
-
-  if (lMaj > cMaj) return true;
-  if (lMaj < cMaj) return false;
-  if (lMin > cMin) return true;
-  if (lMin < cMin) return false;
-  return lPatch > cPatch;
-}
-
-export async function checkForAppUpdates(): Promise<AnnualEditionInfo | null> {
-  let currentVersion = "1.0.0";
+/**
+ * The Tauri updater is the only source of version data. A higher major is a
+ * new annual edition: release the update resource and let the caller show the
+ * annual-edition modal instead of installing.
+ */
+export async function checkForAppUpdates(): Promise<UpdateCheckResult> {
+  let update: Update | null;
   try {
-    const versionInfo = await invoke<{ version: string }>("get_app_version");
-    currentVersion = versionInfo.version;
+    update = await check();
   } catch {
-    // fallback
+    return { status: "none" };
+  }
+  if (!update) return { status: "none" };
+
+  const comparison = compareMajorVersions(
+    update.currentVersion,
+    update.version,
+  );
+  if (!comparison) {
+    await update.close();
+    return { status: "none" };
   }
 
-  const currentMajorVersion = getMajorVersion(currentVersion);
-
-  try {
-    const response = await fetch(VERSION_API_URL, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    });
-
-    if (!response.ok) {
-      return null;
-    }
-
-    const data = await response.json();
-    const latestVersion = String(
-      data.latestVersion || data.version || currentVersion,
-    );
-    const latestMajorVersion = getMajorVersion(latestVersion);
-    const _releaseNotes = data.releaseNotes || data.changelog || "";
-
-    const _hasUpdate = isVersionHigher(latestVersion, currentVersion);
-    const isNewAnnualEdition = latestMajorVersion > currentMajorVersion;
-
-    return {
-      isNewAnnualEdition,
-      currentMajorVersion,
-      latestMajorVersion,
-      latestVersion,
+  if (comparison.isNewAnnualEdition) {
+    const info: AnnualEditionInfo = {
+      isNewAnnualEdition: true,
+      currentMajorVersion: comparison.currentMajorVersion,
+      latestMajorVersion: comparison.latestMajorVersion,
+      latestVersion: update.version,
     };
-  } catch {
-    // Fail silently when offline
-    return null;
+    await update.close();
+    return { status: "annual", info };
   }
+
+  return { status: "ready", update, version: update.version };
 }

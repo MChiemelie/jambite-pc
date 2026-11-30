@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Spinner } from "@/components/shadcn/spinner";
 import { useAIReviewStream } from "@/contexts/ai";
 import {
@@ -11,7 +12,15 @@ import {
   useSelectedSubject,
 } from "@/stores/practice";
 
+const STATUS_COPY = new Set([
+  "You need internet to use AI review.",
+  "Sign in to use AI review.",
+  "Activate Jambite on this device to use AI review.",
+  "Sign in again to use AI review.",
+]);
+
 export default function AIReview() {
+  const navigate = useNavigate();
   const subject = useSelectedSubject();
   const qIndex = useCurrentQuestion();
   const qId = useQuestions()[subject]?.[qIndex]?.id;
@@ -131,10 +140,9 @@ export default function AIReview() {
   useEffect(() => {
     const content = activeAssistantMessage?.content || "";
     const isError = content.startsWith("Error:");
+    const isStatus = STATUS_COPY.has(content);
     if (!isCurrentPending || loading) return;
-    if (!content) return;
-
-    if (isError) {
+    if (!content || isError || isStatus) {
       setPendingReview(null);
       return;
     }
@@ -168,6 +176,28 @@ export default function AIReview() {
           </p>
           {loading && !streamingContent && <Spinner />}
         </div>
+      </div>
+    );
+  }
+
+  const statusMessage = [...messages]
+    .reverse()
+    .find((message) => STATUS_COPY.has(message.content));
+  const statusAction = statusMessage?.action;
+
+  if (statusMessage) {
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card p-2">
+        <p className="text-sm text-foreground">{statusMessage.content}</p>
+        {statusAction ? (
+          <button
+            type="button"
+            className="bg-tint min-h-11 rounded-2xl px-3 text-on-tint"
+            onClick={() => navigate(statusAction.to)}
+          >
+            {statusAction.label}
+          </button>
+        ) : null}
       </div>
     );
   }

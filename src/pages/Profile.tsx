@@ -36,7 +36,7 @@ export default function ProfilePage() {
 
   async function handleDeleteAccount() {
     const confirmed = window.confirm(
-      "Delete Account — This will permanently delete your account and all your data including practice history, performance records, payment information, and activations. This action cannot be undone.\n\nPress OK to permanently delete.",
+      "Delete Account — This will permanently delete your account and all your data including practice history, performance records, and activations. This action cannot be undone.\n\nPress OK to permanently delete.",
     );
     if (!confirmed) return;
 

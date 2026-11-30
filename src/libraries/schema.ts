@@ -10,21 +10,19 @@
  * - `users.id` is the Better Auth user id (shared PK with Better Auth's `user` table).
  * - This repo's drizzle-orm 0.45 has no `snakeCase.table`, `withRLS` or
  *   `column.desc()`, so DDL-equivalent names are written explicitly and RLS is
- *   enabled for payments/activations by the Web app, not modeled here.
+ *   enabled for activations by the Web app, not modeled here.
  * - Enums match the live Postgres types exactly (`subject`, `gender`,
- *   `payment_type`, `activation_status`).
+ *   `activation_status`).
  * - There is no `leaderboard` table: the web app computes the leaderboard on demand.
  */
 import { relations, sql } from "drizzle-orm";
 import { authenticatedRole, authUid } from "drizzle-orm/neon";
 import {
-  bigint,
   boolean,
   check,
   date,
   index,
   integer,
-  numeric,
   pgEnum,
   pgPolicy,
   pgTable,
@@ -54,11 +52,6 @@ export const SUBJECTS = [
 
 export const subjectEnum = pgEnum("subject", SUBJECTS);
 export const genderEnum = pgEnum("gender", ["male", "female"]);
-export const paymentTypeEnum = pgEnum("payment_type", [
-  "trials",
-  "tokens",
-  "google_billing",
-]);
 export const activationStatusEnum = pgEnum("activation_status", [
   "pending",
   "active",
@@ -81,13 +74,9 @@ export const users = pgTable(
     location: varchar("location", { length: 40 }),
     subjects: subjectEnum("subjects").array().default([]),
     ai: boolean("ai").default(false),
-    paid: boolean("paid").default(false),
-    trials: integer("trials").default(0),
-    tokens: integer("tokens").default(0),
     currentStreak: integer("current_streak").default(0),
     longestStreak: integer("longest_streak").default(0),
     lastPractice: timestamp("last_practice", { withTimezone: true }),
-    paystackId: bigint("paystack_id", { mode: "number" }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -97,8 +86,6 @@ export const users = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
-    check("users_trials_check", sql`${t.trials} >= 0`),
-    check("users_tokens_check", sql`${t.tokens} >= 0`),
     check("users_current_streak_check", sql`${t.currentStreak} >= 0`),
     check("users_longest_streak_check", sql`${t.longestStreak} >= 0`),
     check("users_gender_check", sql`${t.gender} = ANY(ARRAY['male','female'])`),
@@ -193,43 +180,6 @@ export const performances = pgTable(
   ],
 );
 
-export const payments = pgTable(
-  "payments",
-  {
-    id: text("id").primaryKey().default(sql`gen_random_uuid()::text`),
-    userId: text("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    reference: text("reference").notNull().unique(),
-    transactionId: text("transaction_id").unique(),
-    paystackId: bigint("paystack_id", { mode: "number" }),
-    type: paymentTypeEnum("type"),
-    customerId: text("customer_id"),
-    amount: numeric("amount", { precision: 10, scale: 2 }),
-    status: text("status"),
-    plan: text("plan"),
-    currency: text("currency"),
-    paidAt: timestamp("paid_at", { withTimezone: true }),
-    channel: text("channel"),
-    customerEmail: text("customer_email"),
-    gatewayResponse: text("gateway_response"),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
-  },
-  (t) => [
-    index("payments_user_id_index").on(t.userId),
-    check(
-      "payments_type_check",
-      sql`${t.type} = ANY(ARRAY['trials','tokens','google_billing'])`,
-    ),
-  ],
-);
-
 export const activations = pgTable(
   "activations",
   {
@@ -268,7 +218,6 @@ export const activations = pgTable(
 export const usersRelations = relations(users, ({ many }) => ({
   practices: many(practices),
   performances: many(performances),
-  payments: many(payments),
   activations: many(activations),
 }));
 
@@ -285,10 +234,6 @@ export const performancesRelations = relations(performances, ({ one }) => ({
   }),
 }));
 
-export const paymentsRelations = relations(payments, ({ one }) => ({
-  user: one(users, { fields: [payments.userId], references: [users.id] }),
-}));
-
 export const activationsRelations = relations(activations, ({ one }) => ({
   user: one(users, { fields: [activations.userId], references: [users.id] }),
 }));
@@ -297,12 +242,10 @@ export const schema = {
   users,
   practices,
   performances,
-  payments,
   activations,
   usersRelations,
   practicesRelations,
   performancesRelations,
-  paymentsRelations,
   activationsRelations,
 };
 

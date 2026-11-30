@@ -13,12 +13,8 @@ import {
   TopControls,
 } from "@/components/practice";
 import { AIReview as AIProvider } from "@/providers";
-import { useActivationStore } from "@/stores/activation";
 
 export default function Practice() {
-  const isActivated = useActivationStore((s) => s.isActivated);
-  const hasAI = isActivated;
-
   const content = (
     <div
       className="min-h-screen min-w-full bg-background text-foreground select-none py-5 lg:py-2"
@@ -48,9 +44,6 @@ export default function Practice() {
     </div>
   );
 
-  if (hasAI) {
-    return <AIProvider>{content}</AIProvider>;
-  }
-
-  return content;
+  // AI stays mounted and enabled; its own messages explain offline/gate states.
+  return <AIProvider>{content}</AIProvider>;
 }

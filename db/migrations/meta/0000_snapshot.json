@@ -1,5 +1,5 @@
 {
-  "id": "9af42d40-8d54-463f-8f15-5adebbcdd07c",
+  "id": "b046d556-538f-4922-82f5-2b4a6fbccf64",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -12,7 +12,8 @@
           "name": "id",
           "type": "text",
           "primaryKey": true,
-          "notNull": true
+          "notNull": true,
+          "default": "gen_random_uuid()::text"
         },
         "product_id": {
           "name": "product_id",
@@ -40,7 +41,8 @@
         },
         "status": {
           "name": "status",
-          "type": "text",
+          "type": "activation_status",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": false
         },
@@ -58,7 +60,7 @@
         },
         "app_version": {
           "name": "app_version",
-          "type": "text",
+          "type": "varchar(32)",
           "primaryKey": false,
           "notNull": false
         },
@@ -66,20 +68,20 @@
           "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "default": "now()"
         },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "default": "now()"
         }
       },
       "indexes": {
-        "idx_activations_product_id": {
-          "name": "idx_activations_product_id",
+        "activations_product_id_index": {
+          "name": "activations_product_id_index",
           "columns": [
             {
               "expression": "product_id",
@@ -93,218 +95,11 @@
           "method": "btree",
           "with": {}
         },
-        "idx_activations_user_id": {
-          "name": "idx_activations_user_id",
+        "activations_user_id_index": {
+          "name": "activations_user_id_index",
           "columns": [
             {
               "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "activations_code_unique": {
-          "name": "activations_code_unique",
-          "nullsNotDistinct": false,
-          "columns": ["code"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "activations_status_check": {
-          "name": "activations_status_check",
-          "value": "\"activations\".\"status\" IN ('pending', 'active', 'expired')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.leaderboard": {
-      "name": "leaderboard",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "entries": {
-          "name": "entries",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_updated": {
-          "name": "last_updated",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "count": {
-          "name": "count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "default": 0
-        },
-        "unique_users": {
-          "name": "unique_users",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "default": 0
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "leaderboard_count_check": {
-          "name": "leaderboard_count_check",
-          "value": "\"leaderboard\".\"count\" >= 0"
-        },
-        "leaderboard_unique_users_check": {
-          "name": "leaderboard_unique_users_check",
-          "value": "\"leaderboard\".\"unique_users\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.payments": {
-      "name": "payments",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reference": {
-          "name": "reference",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "paystack_id": {
-          "name": "paystack_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "customer_id": {
-          "name": "customer_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "amount": {
-          "name": "amount",
-          "type": "numeric(10, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "plan": {
-          "name": "plan",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "paid_at": {
-          "name": "paid_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "channel": {
-          "name": "channel",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "customer_email": {
-          "name": "customer_email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "gateway_response": {
-          "name": "gateway_response",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_payments_user_id": {
-          "name": "idx_payments_user_id",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_payments_reference": {
-          "name": "idx_payments_reference",
-          "columns": [
-            {
-              "expression": "reference",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -317,29 +112,29 @@
         }
       },
       "foreignKeys": {
-        "payments_user_id_users_id_fk": {
-          "name": "payments_user_id_users_id_fk",
-          "tableFrom": "payments",
+        "activations_user_id_users_id_fk": {
+          "name": "activations_user_id_users_id_fk",
+          "tableFrom": "activations",
           "tableTo": "users",
           "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "cascade"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "payments_reference_unique": {
-          "name": "payments_reference_unique",
+        "activations_code_unique": {
+          "name": "activations_code_unique",
           "nullsNotDistinct": false,
-          "columns": ["reference"]
+          "columns": ["code"]
         }
       },
       "policies": {},
       "checkConstraints": {
-        "payments_type_check": {
-          "name": "payments_type_check",
-          "value": "\"payments\".\"type\" IN ('trials', 'tokens')"
+        "activations_status_check": {
+          "name": "activations_status_check",
+          "value": "\"activations\".\"status\" = ANY(ARRAY['pending','active','expired'])"
         }
       },
       "isRLSEnabled": false
@@ -352,7 +147,8 @@
           "name": "id",
           "type": "text",
           "primaryKey": true,
-          "notNull": true
+          "notNull": true,
+          "default": "gen_random_uuid()::text"
         },
         "user_id": {
           "name": "user_id",
@@ -368,7 +164,8 @@
         },
         "subject": {
           "name": "subject",
-          "type": "text",
+          "type": "subject",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },
@@ -400,35 +197,20 @@
           "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "default": "now()"
         },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "default": "now()"
         }
       },
       "indexes": {
-        "idx_performances_user_id": {
-          "name": "idx_performances_user_id",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_performances_practice_id": {
-          "name": "idx_performances_practice_id",
+        "performances_practice_id_index": {
+          "name": "performances_practice_id_index",
           "columns": [
             {
               "expression": "practice_id",
@@ -442,8 +224,8 @@
           "method": "btree",
           "with": {}
         },
-        "idx_performances_user_subject": {
-          "name": "idx_performances_user_subject",
+        "performances_user_id_subject_index": {
+          "name": "performances_user_id_subject_index",
           "columns": [
             {
               "expression": "user_id",
@@ -465,6 +247,15 @@
         }
       },
       "foreignKeys": {
+        "performances_user_id_users_id_fk": {
+          "name": "performances_user_id_users_id_fk",
+          "tableFrom": "performances",
+          "tableTo": "users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
         "performances_practice_id_practices_id_fk": {
           "name": "performances_practice_id_practices_id_fk",
           "tableFrom": "performances",
@@ -473,20 +264,19 @@
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        },
-        "performances_user_id_users_id_fk": {
-          "name": "performances_user_id_users_id_fk",
-          "tableFrom": "performances",
-          "tableTo": "users",
-          "columnsFrom": ["user_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
+      "policies": {
+        "performances_select_own": {
+          "name": "performances_select_own",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["authenticated"],
+          "using": "(select auth.user_id() = \"performances\".\"user_id\")"
+        }
+      },
       "checkConstraints": {
         "performances_score_check": {
           "name": "performances_score_check",
@@ -515,7 +305,8 @@
           "name": "id",
           "type": "text",
           "primaryKey": true,
-          "notNull": true
+          "notNull": true,
+          "default": "gen_random_uuid()::text"
         },
         "user_id": {
           "name": "user_id",
@@ -545,7 +336,7 @@
           "name": "completed",
           "type": "boolean",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "default": true
         },
         "total_score": {
@@ -576,59 +367,29 @@
           "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "default": "now()"
         },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "default": "now()"
         }
       },
       "indexes": {
-        "idx_practices_user_id": {
-          "name": "idx_practices_user_id",
+        "practices_user_id_timestamp_index": {
+          "name": "practices_user_id_timestamp_index",
           "columns": [
             {
               "expression": "user_id",
               "isExpression": false,
               "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_practices_timestamp_desc": {
-          "name": "idx_practices_timestamp_desc",
-          "columns": [
-            {
-              "expression": "\"timestamp\" DESC",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_practices_user_timestamp": {
-          "name": "idx_practices_user_timestamp",
-          "columns": [
-            {
-              "expression": "\"timestamp\" DESC",
-              "asc": true,
-              "isExpression": true,
               "nulls": "last"
             },
             {
-              "expression": "user_id",
+              "expression": "timestamp",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -639,13 +400,13 @@
           "method": "btree",
           "with": {}
         },
-        "idx_practices_total_score_desc": {
-          "name": "idx_practices_total_score_desc",
+        "practices_total_score_index": {
+          "name": "practices_total_score_index",
           "columns": [
             {
-              "expression": "\"total_score\" DESC",
+              "expression": "total_score",
+              "isExpression": false,
               "asc": true,
-              "isExpression": true,
               "nulls": "last"
             }
           ],
@@ -663,12 +424,20 @@
           "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "cascade"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
+      "policies": {
+        "practices_select_own": {
+          "name": "practices_select_own",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["authenticated"],
+          "using": "(select auth.user_id() = \"practices\".\"user_id\")"
+        }
+      },
       "checkConstraints": {
         "practices_duration_check": {
           "name": "practices_duration_check",
@@ -711,39 +480,54 @@
         },
         "fullname": {
           "name": "fullname",
-          "type": "text",
+          "type": "varchar(32)",
           "primaryKey": false,
           "notNull": true
         },
         "firstname": {
           "name": "firstname",
-          "type": "text",
+          "type": "varchar(32)",
           "primaryKey": false,
           "notNull": false
         },
         "lastname": {
           "name": "lastname",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "avatar_url": {
-          "name": "avatar_url",
-          "type": "text",
+          "type": "varchar(32)",
           "primaryKey": false,
           "notNull": false
         },
         "birthday": {
           "name": "birthday",
-          "type": "timestamp with time zone",
+          "type": "date",
           "primaryKey": false,
           "notNull": false
         },
-        "last_practice": {
-          "name": "last_practice",
-          "type": "timestamp with time zone",
+        "gender": {
+          "name": "gender",
+          "type": "gender",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": false
+        },
+        "phone": {
+          "name": "phone",
+          "type": "varchar(15)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "location": {
+          "name": "location",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "subjects": {
+          "name": "subjects",
+          "type": "subject[]",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'{}'"
         },
         "ai": {
           "name": "ai",
@@ -751,20 +535,6 @@
           "primaryKey": false,
           "notNull": false,
           "default": false
-        },
-        "trials": {
-          "name": "trials",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "default": 0
-        },
-        "tokens": {
-          "name": "tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "default": 0
         },
         "current_streak": {
           "name": "current_streak",
@@ -780,40 +550,9 @@
           "notNull": false,
           "default": 0
         },
-        "paid": {
-          "name": "paid",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false,
-          "default": false
-        },
-        "paystack_id": {
-          "name": "paystack_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "location": {
-          "name": "location",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "gender": {
-          "name": "gender",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "subjects": {
-          "name": "subjects",
-          "type": "text[]",
+        "last_practice": {
+          "name": "last_practice",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -821,79 +560,18 @@
           "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "default": "now()"
         },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "default": "now()"
         }
       },
-      "indexes": {
-        "idx_users_email": {
-          "name": "idx_users_email",
-          "columns": [
-            {
-              "expression": "email",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_users_paid": {
-          "name": "idx_users_paid",
-          "columns": [
-            {
-              "expression": "paid",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_users_trials": {
-          "name": "idx_users_trials",
-          "columns": [
-            {
-              "expression": "trials",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_users_id": {
-          "name": "idx_users_id",
-          "columns": [
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
@@ -903,25 +581,65 @@
           "columns": ["email"]
         }
       },
-      "policies": {},
+      "policies": {
+        "users_select_own": {
+          "name": "users_select_own",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["authenticated"],
+          "using": "(select auth.user_id() = \"users\".\"id\")"
+        }
+      },
       "checkConstraints": {
-        "users_trials_check": {
-          "name": "users_trials_check",
-          "value": "\"users\".\"trials\" >= 0"
+        "users_current_streak_check": {
+          "name": "users_current_streak_check",
+          "value": "\"users\".\"current_streak\" >= 0"
         },
-        "users_tokens_check": {
-          "name": "users_tokens_check",
-          "value": "\"users\".\"tokens\" >= 0"
+        "users_longest_streak_check": {
+          "name": "users_longest_streak_check",
+          "value": "\"users\".\"longest_streak\" >= 0"
         },
         "users_gender_check": {
           "name": "users_gender_check",
-          "value": "\"users\".\"gender\" IN ('male', 'female')"
+          "value": "\"users\".\"gender\" = ANY(ARRAY['male','female'])"
         }
       },
       "isRLSEnabled": false
     }
   },
-  "enums": {},
+  "enums": {
+    "public.activation_status": {
+      "name": "activation_status",
+      "schema": "public",
+      "values": ["pending", "active", "expired"]
+    },
+    "public.gender": {
+      "name": "gender",
+      "schema": "public",
+      "values": ["male", "female"]
+    },
+    "public.subject": {
+      "name": "subject",
+      "schema": "public",
+      "values": [
+        "english",
+        "mathematics",
+        "commerce",
+        "accounting",
+        "biology",
+        "physics",
+        "chemistry",
+        "englishlit",
+        "government",
+        "crk",
+        "geography",
+        "economics",
+        "irk",
+        "civiledu",
+        "history"
+      ]
+    }
+  },
   "schemas": {},
   "sequences": {},
   "roles": {},

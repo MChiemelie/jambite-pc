@@ -2,7 +2,8 @@ import { copyFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DATABASE_VERSION,
   type MigrationHooks,
@@ -11,11 +12,45 @@ import {
   type SQLDatabase,
 } from "@/libraries/sqlite";
 
+/**
+ * Applies the exact batch the Rust command receives to the same single
+ * connection used by these tests. `$1..$n` are rewritten to positional `?`
+ * binds; BEGIN/COMMIT/ROLLBACK live here only because node:sqlite is a single
+ * connection. Rust owns them in production.
+ */
+function applyTransactionBatch(
+  raw: DatabaseSync,
+  statements: Array<{ sql: string; params?: readonly unknown[] }>,
+  failOn?: (sql: string) => boolean,
+) {
+  raw.exec("BEGIN IMMEDIATE");
+  try {
+    for (const { sql, params = [] } of statements) {
+      if (failOn?.(sql)) throw new Error("injected failure");
+      const positional = sql.replace(/\$\d+/g, "?");
+      if (params.length) raw.prepare(positional).run(...params);
+      else raw.exec(sql);
+    }
+    raw.exec("COMMIT");
+  } catch (error) {
+    raw.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 class NodeDB implements SQLDatabase {
   constructor(
     readonly raw: DatabaseSync,
     private readonly failOn?: (sql: string) => boolean,
-  ) {}
+  ) {
+    // The TS layer now routes all schema writes through the Rust command.
+    vi.mocked(invoke).mockImplementation(async (command, args: any) => {
+      if (command === "execute_transaction") {
+        applyTransactionBatch(raw, args.statements ?? [], failOn);
+      }
+      return undefined;
+    });
+  }
 
   async execute(sql: string, params: readonly unknown[] = []) {
     if (this.failOn?.(sql)) throw new Error("injected failure");
@@ -38,10 +73,9 @@ const LEGACY_SCHEMA = `
 CREATE TABLE users (
   userId TEXT PRIMARY KEY, email TEXT, firstname TEXT, lastname TEXT,
   fullname TEXT, birthday TEXT, gender TEXT, phone TEXT, location TEXT,
-  subjects TEXT, ai INTEGER DEFAULT 0, paid INTEGER DEFAULT 0,
-  trials INTEGER DEFAULT 0, tokens INTEGER DEFAULT 0,
+  subjects TEXT, ai INTEGER DEFAULT 0,
   currentStreak INTEGER DEFAULT 0, longestStreak INTEGER DEFAULT 0,
-  lastPractice TEXT, paystackId INTEGER, synced INTEGER DEFAULT 1,
+  lastPractice TEXT, synced INTEGER DEFAULT 1,
   data TEXT, lastUpdated TEXT
 );
 CREATE TABLE practices (
@@ -95,9 +129,9 @@ function seedLegacy(raw: DatabaseSync) {
   raw
     .prepare(`INSERT INTO users
     (userId, email, firstname, lastname, fullname, birthday, gender, phone,
-     location, subjects, ai, paid, trials, tokens, currentStreak,
-     longestStreak, lastPractice, paystackId, synced, data, lastUpdated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+     location, subjects, ai, currentStreak, longestStreak,
+     lastPractice, synced, data, lastUpdated)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(
       "u1",
       "a@b.c",
@@ -110,15 +144,11 @@ function seedLegacy(raw: DatabaseSync) {
       "London",
       "mathematics",
       1,
-      1,
-      4,
-      7,
       3,
       5,
       "2026-01-01",
-      99,
       0,
-      '{"tokens":7,"firstname":"Ada"}',
+      '{"firstname":"Ada"}',
       "2026-01-02",
     );
   raw
@@ -196,6 +226,7 @@ function seedLegacy(raw: DatabaseSync) {
 }
 
 beforeEach(() => {
+  vi.mocked(invoke).mockReset();
   dir = mkdtempSync(join(tmpdir(), "jambite-migration-"));
   dbPath = join(dir, "jambite.db");
   backupPath = join(dir, "jambite.db.bak");
@@ -222,7 +253,6 @@ describe("migrateDatabase", () => {
       "gender",
       "location",
       "subjects",
-      "trials",
       "currentStreak",
       "longestStreak",
       "lastPractice",
@@ -259,7 +289,7 @@ describe("migrateDatabase", () => {
     });
     expect(
       raw.prepare("SELECT synced, data FROM users WHERE userId = 'u1'").get(),
-    ).toEqual({ synced: 0, data: '{"tokens":7,"firstname":"Ada"}' });
+    ).toEqual({ synced: 0, data: '{"firstname":"Ada"}' });
     expect(
       raw
         .prepare("SELECT id, synced, createdAt FROM practices ORDER BY id")

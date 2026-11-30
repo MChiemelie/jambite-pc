@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { selectAnswer, setQuestions } from "@/helpers/practice";
+import {
+  calculateScores,
+  calculateTotalScore,
+  selectAnswer,
+  setQuestions,
+} from "@/helpers/practice";
 import type { PracticeStore, Question } from "@/types";
 
 const createStore = (overrides?: Partial<PracticeStore>): PracticeStore => ({
@@ -75,6 +80,49 @@ describe("selectAnswer", () => {
     const store = createStore({ questions: { math: [makeQuestion(1)] } });
     const result = selectAnswer(store, 999, "A", "math");
     expect(result).toBeNull();
+  });
+});
+
+describe("calculateScores", () => {
+  const bank = {
+    math: [makeQuestion(1), makeQuestion(2), makeQuestion(3)],
+    english: [makeQuestion(4, "english"), makeQuestion(5, "english")],
+  };
+
+  it("marks an empty paper as unattempted with zero scores", () => {
+    const result = calculateScores(["math", "english"], bank, {});
+    expect(result.subjectScores).toEqual({ math: 0, english: 0 });
+    expect(result.totalCorrect).toBe(0);
+    expect(result.totalQuestions).toBe(5);
+    expect(result.feedback[1].type).toBe("unattempted");
+  });
+
+  it("scores a partial paper and rounds each subject percentage", () => {
+    const result = calculateScores(["math", "english"], bank, {
+      1: "a",
+      2: "B",
+      4: "a",
+    });
+    expect(result.subjectScores).toEqual({ math: 1, english: 1 });
+    expect(result.totalCorrect).toBe(2);
+    expect(result.feedback[2].type).toBe("incorrect");
+    expect(calculateTotalScore(result.subjectScores, bank)).toBe(83); // 33 + 50
+  });
+
+  it("sums four fully correct subjects to 400", () => {
+    const four = {
+      math: [makeQuestion(1)],
+      english: [makeQuestion(2, "english")],
+      physics: [makeQuestion(3, "physics")],
+      chemistry: [makeQuestion(4, "chemistry")],
+    };
+    const result = calculateScores(Object.keys(four), four, {
+      1: "a",
+      2: "a",
+      3: "a",
+      4: "a",
+    });
+    expect(calculateTotalScore(result.subjectScores, four)).toBe(400);
   });
 });
 

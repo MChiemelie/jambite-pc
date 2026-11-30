@@ -80,7 +80,7 @@ Always run **architect → code → review** loops. For errors, use **debug**.
 - **Local-first**: SQLite is the source of truth on the device. Every remote operation goes through the web API with a Bearer JWT.
 - **No direct Neon access**: the PC app never holds a Neon connection string. Own-row reads go through `/api/user/profile`; practice sync goes through `/api/sync/*`.
 - **Sync**: pull (`/api/sync/pull`) then push (`/api/sync/push`) in one run; practices/performances carry a `synced` flag. Pull uses a server-time watermark with a 1s overlap; the in-flight guard queues one trailing run; identity/account-delete events cancel a running sync.
-- **Activation**: gates **CBT practice only** (mobile parity) — the Practice page redirects to `/activate` when this device isn't activated. State lives in the local `activation_state` table; verification calls `https://jambite.app/api/activate/verify` with a Bearer JWT. Codes are generated on the activate host (`https://activate.jambite.app`), never in this app.
+- **Activation**: gates **CBT practice only** (mobile parity) — the Practice page redirects to `/activate` when this device isn't activated. The local `activation_state` row is the source of truth; `evaluatePracticeGate()` applies mobile's `isActivationRecordActive()` rule. Verification calls `https://jambite.app/api/activate/verify` with a Bearer JWT. Codes are generated on the activate host (`https://activate.jambite.app`), never in this app.
 - **Secrets**: the Better Auth JWT + auth meta live in the Rust `secure_store` table; nothing secret is bundled.
 - **Auth transport**: the webview origin is not a trusted Better Auth origin and browsers hide `Set-Cookie` from JS, so `authClient` uses a `customFetchImpl` that calls the Rust `auth_fetch` command. Rust holds the cookie jar and sends `Origin: https://jambite.app`.
 - **Google sign-in**: opens the system browser via the Better Auth expo authorization proxy; the `jambite://callback` deep link (Tauri deep-link + single-instance plugins) carries the session cookie back into the Rust jar.
@@ -148,8 +148,8 @@ Self-hosted Better Auth on the Web app. This repo is a **client only** — no `b
 - Remote schema lives in `src/libraries/schema.ts` and mirrors the web app's `database/schema/*` — keep them in sync.
 - Hardware-based device ID via `machineid_rs` for activation.
 - No guest access. Email OTP or Google only.
-- **Activation**: gates CBT practice only, never the whole app. Verify against `jambite.app/api/activate/verify` with the signed-in user's Bearer JWT. This app never generates or lists codes — that lives on the activate host. One code = one device; a major-version bump requires re-activation; activations expire after one year.
-- **Activation product ID**: hardware-derived (`machineid_rs` SHA256 → `XXXX-XXXX-XXXX-XXXX`), stable per device. `get_app_version()` returns `majorVersion` from `CARGO_PKG_VERSION` (floored to 2026).
+- **Activation**: gates CBT practice only, never the whole app. Verify against `jambite.app/api/activate/verify` with the signed-in user's Bearer JWT. This app never generates or lists codes — that lives on the activate host. One code = one device; a major-version bump requires re-activation; activations expire after one year. The stored row is the entitlement; no receipt, clock guard or device check exists.
+- **Activation product ID**: hardware-derived (`machineid_rs` SHA256 over `SystemID` → `XXXX-XXXX-XXXX-XXXX`), stable per device; derivation must not change. On Windows `SystemID` is the registry `MachineGuid` read with `winreg`, not `wmic`. `get_app_version()` returns `version`/`majorVersion` from `CARGO_PKG_VERSION`; a failure propagates and fails the gate closed. No 2026/`1.0.0` fallback.
 - No `setInterval` polling for sync.
 
 ## Project Structure
@@ -159,7 +159,7 @@ src/
   pages/         → Route pages (Dashboard, Practice, History, Analytics, etc.)
   components/    → practice/, analytics/, leaderboard/, shadcn/, forms/, custom/, dashboard/, jambite/
   services/      → user, oauth, sync, local-data, activation, leaderboard, practice, analytics, questions, words, app-update, privacy-consent
-  helpers/       → Pure logic (practice, streak, streak-calc, analytics, avatar, auth-error)
+  helpers/       → Pure logic (gate, activation-copy, practice, streak, streak-calc, analytics, avatar, auth-error)
   stores/        → Zustand stores (practice, auth, user, activation)
   providers/     → React providers (theme, ai)
   libraries/     → auth, auth-meta, config, web-api, sqlite, schema, secure-store
@@ -177,7 +177,7 @@ src-tauri/
 
 ## Payments
 
-No in-app payments — users are redirected to the web app.
+PC has no payments. All purchases happen in the web app (`jambite.app`) and on the activation site (`activate.jambite.app`).
 
 ## Allowed (no approval)
 
@@ -194,4 +194,37 @@ New dependencies, auth flow, activation logic, sync logic, schema changes
 - **No direct Neon access** — all remote data through the web API.
 - **Batched writes**: group writes into one multi-row `INSERT` or `UPDATE … IN (…)`; never one statement per row. Chunk at 900 bind variables.
 - **Select only what you need** from local queries.
-- **No local expiry or activation validity computation** — that logic is owned by feature 6 (Activation).
+- Local activation validity is computed only in `evaluatePracticeGate()` via `helpers/gate.ts` (mobile parity). No second policy.
+
+## Feature 5 — Practice, atomic saves and access state
+
+- **`execute_transaction` (Rust-owned)**: app-defined Tauri command in `src-tauri/src/lib.rs`, backed by `db_transaction.rs`. It runs an ordered array of `{ sql, params }` on ONE `SqlitePool` transaction started with `pool.begin_with("BEGIN IMMEDIATE")`, commits on success, rolls back on any failure. JSON binds accept null, bool, integer, float and string only. The pool sets a 5-second `busy_timeout` on both creation paths for WAL contention with the plugin pool. App-defined commands need no capability permission; capabilities cover plugins/core only. **The Rust tests in `db_transaction.rs` are the atomicity proof** (commit, mid-batch rollback, and a second connection's write lock waited out within the busy timeout); the `node:sqlite` TS tests use a single-connection mock of the same command and are not a connection-pool proof.
+- Feature 1's migration and feature 5's practice bundle both use this command. A completed paper writes the practice row, all subject performances and the device-local streak/user row in ONE batch; sync stays fire-and-forget. Scoring (`calculateScores`, `calculateTotalScore`) is pure and tested. `loading` is the single in-flight guard for click, `Y` and time-up submissions.
+- The practice gate is read through `evaluatePracticeGate()` and `usePracticeGate()` only. Gate policy is mobile's local record rule; no mid-session recheck.
+- Connectivity lives in `services/access-state.ts` + `hooks/use-access-state.ts`: one `online | offline | unknown` state with one listener pair installed at app root. `navigator.onLine === false` is the only reliable offline signal; `true` and `unknown` are hints, treated as online. Connectivity NEVER gates local practice or any other feature; it only selects AI review copy.
+- The exam timer holds a `Date.now()` deadline in a ref; the interval only repaints. Hiding/minimizing the window does NOT stop the clock — it only stamps remaining seconds for crash safety. The clock stops on page hide, Tauri close request or unmount (user leaves practice), where seconds are persisted. Tauri background throttling is unsupported on Windows, so the deadline is the source of truth; no per-second store writes.
+- The question bank is byte-identical to mobile's `assets/data/questions.json`. Loading is fail-fast: one fetch, a visible error and Retry; no swallowed errors or 27 retries. `warmQuestionBank()` parses once when the setup page mounts.
+- Unreferenced public assets and the duplicate question-image tree were removed; static Outfit weights replaced the variable font. See `docs/parity/asset-manifest.md` for SHA-256 rows.
+- MathML in `section` fields is rendered natively: React emits real MathML DOM nodes with the MathML namespace, and the Chromium-based Tauri WebView implements MathML Core (MDN: Baseline widely available since January 2023). Do not add KaTeX/MathJax to PC; the namespace test is in `tests/components/mathml-rendering.test.tsx`.
+- Practice is route-lazy and recharts is only reachable through the lazy Analytics route (do not reintroduce a manual `recharts` chunk that becomes a global preload). `useCurrentQuestionData()` is the single selector hook for the current paper. React Compiler is on; only keep manual memoization when a hook dependency array requires a stable callback.
+- Subject setup lives in `pages/Subjects.tsx` (named `SelectSubjects` export used by Dashboard). There is no external question-report endpoint: all remote traffic goes through the Web API; other hosts are OAuth system-browser flows, the WhatsApp community link, the Merriam-Webster RSS feed, the activation portal link and a loopback OAuth receiver.
+
+## Activation — mobile parity
+
+- `evaluatePracticeGate()` is the ONLY local policy. It reads the single `getAppVersion()` and the stored `activation_state` row, then applies `isActivationRecordActive()` from `src/helpers/gate.ts` (the same rule as mobile): active only when `isActivated` is set, the stored `majorVersion` is not older, and `expiresAt` has not passed. Reasons: `ok`, `inactive`, `expired`, `error`. No receipt, clock high-water mark, stored-vs-live Product ID check, or extra gate reasons.
+- `getActivationState()` mirrors mobile: expire a no-longer-valid row on read and create the initial row on first launch. `activation_state` is the entitlement, not a UI mirror.
+- Verification POSTs `{ productId, code, appVersion, majorVersion }` to `/api/activate/verify` with the signed-in user's Bearer JWT. `requiresReactivation` and an invalid response keep the server's `reason`; a valid response needs no receipt and stores `expiresAt`. 401/429/5xx keep their existing copy.
+- No silent re-verification at boot, no refresh path, no zod receipt schema, no Ed25519 key registry, no `verify_activation_receipt` Rust command, no `jose`, no `Date` header reads. These were removed; do not reintroduce them.
+- External links use `src/libraries/open-url.ts` (Tauri opener plugin with a scoped `opener:allow-open-url` for the portal, main-site privacy path and WhatsApp URL). `tests/libraries/opener-scope.test.ts` checks every opened URL against the scope globs. The Google OAuth `open_url` command is unchanged; `window.open` is gone.
+- ProductId derivation is frozen: `machineid_rs` SHA-256 over `SystemID` only. Changing the component list would re-ID every paying student.
+- See `docs/specs/activation.md` for the flow, state columns and copy table.
+
+## Release and updates
+
+- **One NSIS installer per tag.** No MSI. NSIS installs per user (`currentUser`), so no admin rights. `webviewInstallMode` is `downloadBootstrapper` (0 MB; WebView2 ships with Windows 10 1803+ and 11).
+- `src-tauri/tauri.conf.json` owns the version. `package.json` and `src-tauri/Cargo.toml` must match it because `get_app_version()` reads `CARGO_PKG_VERSION`; the release workflow fails unless tag `v<version>` equals all three.
+- CI (PRs and pushes to `main`, `windows-latest`) runs only `pnpm check`, `pnpm knip`, `pnpm test`, `pnpm build`, `cargo check`, `cargo test`. Release (tag push) uses `tauri-apps/tauri-action@v1` with `uploadUpdaterJson: true` and `updaterJsonPreferNsis: true`; it publishes the installer, `.sig` and `latest.json` to GitHub Releases.
+- Public `VITE_*` values are passed from GitHub repository **variables**, not secrets: `VITE_APP_URL`, `VITE_BETTER_AUTH_URL`, `VITE_ACTIVATE_URL`, `VITE_GOOGLE_CLIENT_ID`. Updater signing uses the `TAURI_SIGNING_PRIVATE_KEY*` secrets. The release fails if any is missing or the pubkey placeholder remains.
+- `services/app-update.ts` uses the official updater `check()` as the only version source — the `/api/version` fetch is removed. `helpers/version.ts` owns the major-version policy: a higher major is a new annual edition (show the annual modal, install nothing); a same-major update shows the small "Install and restart?" prompt. On Windows `downloadAndInstall()` exits the app and runs the installer, so no process plugin is needed.
+- Repo is public `mchiemelie/jambite-pc`; `latest.json` is at `https://github.com/mchiemelie/jambite-pc/releases/latest/download/latest.json`. See `docs/specs/release.md` for WebView2 modes, hosting and code-signing options.
+

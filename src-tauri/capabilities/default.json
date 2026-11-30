@@ -5,11 +5,22 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
+    "updater:default",
     {
       "identifier": "sql:allow-load",
       "allow": ["sqlite:jambite.db"]
     },
     "sql:allow-execute",
-    "sql:allow-select"
+    "sql:allow-select",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://activate.jambite.app" },
+        { "url": "https://jambite.app/privacy" },
+        {
+          "url": "https://chat.whatsapp.com/HoswIFgOeKC5RebsUQzvgj[?]s=sh&p=a&ilr=1"
+        }
+      ]
+    }
   ]
 }

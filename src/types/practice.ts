@@ -59,6 +59,12 @@ export type PracticeActions = {
   setSubmitted: (f: boolean) => void;
   timeEnded: () => Promise<void>;
   setCountdown: (n: number | ((prev: number) => number)) => void;
+  /** Write the current remaining seconds to persisted storage (event-driven only). */
+  persistSession: (seconds?: number) => void;
+  /** Rehydrate a persisted, unsubmitted paper without clearing it. */
+  resumeSavedSession: () => Promise<void>;
+  /** Clear the persisted paper and return every field to its initial value. */
+  discardSavedSession: () => void;
   setTotalQuestions: (n: number) => void;
   setResultsFeedback: (fb: PracticeStore["resultsFeedback"]) => void;
   setSubmitPopup: (f?: boolean) => void;

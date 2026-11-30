@@ -3,31 +3,20 @@
 import parse from "html-react-parser";
 import { useCallback, useMemo, useState } from "react";
 import { useKey } from "react-use";
+import { useCurrentQuestionData } from "@/hooks/use-current-question-data";
 import {
-  useCurrentQuestion,
+  isTypingTarget,
   usePracticeActions,
-  useQuestions,
   useSelectedAnswers,
   useSelectedSubject,
   useSubmitted,
 } from "@/stores/practice";
-import type { Question } from "@/types";
-
-const isTyping = () => {
-  const el = document?.activeElement as HTMLElement | null;
-  if (!el) return false;
-  const tag = el.tagName;
-  if (!tag) return false;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  return !!el.isContentEditable;
-};
 
 export default function Options() {
-  const questions = useQuestions();
   const submitted = useSubmitted();
-  const currentQuestion = useCurrentQuestion();
   const selectedSubject = useSelectedSubject();
   const selectedAnswers = useSelectedAnswers();
+  const { currentQuestionData } = useCurrentQuestionData();
 
   const { setUnattemptedQuestions, selectAnswer } = usePracticeActions();
 
@@ -48,17 +37,12 @@ export default function Options() {
     setShowKeyboardTip(false);
   };
 
-  const currentQuestionsData = questions[selectedSubject] ?? [];
-
-  const currentQuestionData =
-    currentQuestionsData[currentQuestion] || ({} as Question);
-
   if (import.meta.env.DEV) {
     console.debug("Options — currentQuestionData", { currentQuestionData });
   }
 
   const option = useMemo(() => {
-    const raw = (currentQuestionData as any)?.option;
+    const raw = (currentQuestionData as { option?: unknown })?.option;
     if (!raw || typeof raw !== "object") return null;
     const normalized = Object.fromEntries(
       Object.entries(raw).map(([k, v]) => [String(k).toUpperCase(), v]),
@@ -71,8 +55,9 @@ export default function Options() {
     return Object.keys(filtered).length ? filtered : null;
   }, [currentQuestionData]);
 
-  const currentQuestionId = (currentQuestionData as any)?.id as number;
-  const questionText = (currentQuestionData as any)?.question ?? "";
+  const currentQuestionId = (currentQuestionData as { id?: number })?.id;
+  const questionText =
+    (currentQuestionData as { question?: string })?.question ?? "";
   const selectedOption = currentQuestionId
     ? (selectedAnswers[currentQuestionId] ?? null)
     : null;
@@ -99,25 +84,29 @@ export default function Options() {
   );
 
   useKey(
-    (e: KeyboardEvent) => !isTyping() && e.key.toLowerCase() === "a",
+    (e: KeyboardEvent) =>
+      !isTypingTarget(e.target) && e.key.toLowerCase() === "a",
     makeHandler("A"),
     undefined,
     [makeHandler],
   );
   useKey(
-    (e: KeyboardEvent) => !isTyping() && e.key.toLowerCase() === "b",
+    (e: KeyboardEvent) =>
+      !isTypingTarget(e.target) && e.key.toLowerCase() === "b",
     makeHandler("B"),
     undefined,
     [makeHandler],
   );
   useKey(
-    (e: KeyboardEvent) => !isTyping() && e.key.toLowerCase() === "c",
+    (e: KeyboardEvent) =>
+      !isTypingTarget(e.target) && e.key.toLowerCase() === "c",
     makeHandler("C"),
     undefined,
     [makeHandler],
   );
   useKey(
-    (e: KeyboardEvent) => !isTyping() && e.key.toLowerCase() === "d",
+    (e: KeyboardEvent) =>
+      !isTypingTarget(e.target) && e.key.toLowerCase() === "d",
     makeHandler("D"),
     undefined,
     [makeHandler],

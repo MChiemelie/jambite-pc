@@ -1,12 +1,39 @@
-import { ArrowLeft, Check, Copy, HelpCircle, KeyRound } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowLeft, Copy, HelpCircle, KeyRound } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppButton, LoadingBlock, SurfaceCard } from "@/components/custom/ui";
 import WhatsAppFloat from "@/components/custom/whatsapp-float";
 import { ActivationGuideModal } from "@/components/jambite/activation-guide-modal";
-import { getEditionYear, normalizeCode } from "@/services/activation";
-import { useActivationStore } from "@/stores/activation";
+import { ProductIdBox } from "@/components/jambite/product-id-box";
+import { gateReasonCopy } from "@/helpers/activation-copy";
+import { getEditionYear, type PracticeGateReason } from "@/services/activation";
+import { useActivationStore, usePracticeGate } from "@/stores/activation";
 import { useAuthStore } from "@/stores/auth";
+
+type SubmitResult = {
+  success: boolean;
+  errorMessage?: string;
+  requiresReactivation?: boolean;
+  reason?: string;
+};
+
+const CODE_PATTERN = /^[A-Z0-9]{12}$/;
+
+/** Keep the human-friendly dashes while typing; reject everything else. */
+function sanitizeCodeInput(value: string): string {
+  return value.toUpperCase().replace(/[^A-Z0-9-]/g, "");
+}
+
+function failureMessage(result: SubmitResult, editionYear: number): string {
+  const gateMessage = gateReasonCopy(result.reason as PracticeGateReason);
+  if (gateMessage) return gateMessage;
+  return (
+    result.errorMessage ||
+    (result.requiresReactivation
+      ? `This activation code is for a different edition. Get a new ${editionYear} Edition code.`
+      : "Activation failed. Please try again.")
+  );
+}
 
 /**
  * Activation screen — the only activation surface in the app (mobile parity).
@@ -17,8 +44,7 @@ export default function ActivationPage() {
   const user = useAuthStore((s) => s.user);
   const isEmailVerified = Boolean(user?.emailVerified);
 
-  const isActivated = useActivationStore((s) => s.isActivated);
-  const isLoading = useActivationStore((s) => s.isLoading);
+  const gate = usePracticeGate();
   const productId = useActivationStore((s) => s.productId);
   const checkActivation = useActivationStore((s) => s.checkActivation);
   const submitCode = useActivationStore((s) => s.submitCode);
@@ -26,8 +52,8 @@ export default function ActivationPage() {
   const [viewMode, setViewMode] = useState<"intro" | "form">("intro");
   const [guideVisible, setGuideVisible] = useState(false);
   const [code, setCode] = useState("");
-  const [editionYear, setEditionYear] = useState(2026);
-  const [copied, setCopied] = useState(false);
+  const [editionYear, setEditionYear] = useState(0);
+  const yearLabel = editionYear || "";
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,36 +66,27 @@ export default function ActivationPage() {
 
   // Already activated — leave the screen.
   useEffect(() => {
-    if (!isLoading && isActivated) {
+    if (!gate.isLoading && gate.allowed) {
       navigate("/practice", { replace: true });
     }
-  }, [isActivated, isLoading, navigate]);
-
-  const copyProductId = async () => {
-    if (!productId) return;
-    try {
-      await navigator.clipboard.writeText(productId);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard unavailable — the ID is selectable.
-    }
-  };
+  }, [gate.allowed, gate.isLoading, navigate]);
 
   const pasteCode = async () => {
     try {
       const text = await navigator.clipboard.readText();
       if (text) {
-        setCode(normalizeCode(text));
+        setCode(sanitizeCodeInput(text));
         setError(null);
       }
     } catch {
-      // Clipboard permission denied — the user can type the code.
+      setError(
+        "Could not read the clipboard. Type your activation code instead.",
+      );
     }
   };
 
   const handleCodeChange = (value: string) => {
-    setCode(normalizeCode(value));
+    setCode(sanitizeCodeInput(value));
     if (error) setError(null);
   };
 
@@ -80,49 +97,52 @@ export default function ActivationPage() {
       );
       return;
     }
-    if (!code.trim()) {
-      setError("Enter your activation code.");
+
+    const bareCode = code.replace(/-/g, "");
+    if (!CODE_PATTERN.test(bareCode)) {
+      setError("Enter the 12 characters from your activation code.");
       return;
     }
 
     setSubmitting(true);
     setError(null);
     try {
-      const result = await submitCode(code.trim());
+      const result: SubmitResult = await submitCode(bareCode);
       if (!result.success) {
-        if (result.networkError) {
-          setError(
-            result.errorMessage ||
-              "Could not reach the activation server. Check your internet connection and try again.",
-          );
-        } else if (result.requiresReactivation) {
-          setError(
-            result.reason ||
-              `Activation is for a different edition. Please activate for the ${editionYear} Edition.`,
-          );
-        } else {
-          setError(
-            "This activation code is not valid for this Product ID or the " +
-              `${editionYear} Edition.`,
-          );
-        }
-      } else {
-        navigate("/practice", { replace: true });
+        setError(failureMessage(result, editionYear));
+        return;
       }
-    } catch (e: any) {
-      setError(e?.message || "Activation failed. Please try again.");
+      navigate("/practice", { replace: true });
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Activation failed. Please try again.",
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (isLoading) {
-    return <LoadingBlock label="Checking activation..." />;
+  if (gate.isLoading) {
+    return <LoadingBlock label="Checking your activation..." />;
   }
 
+  // A gate denial also has copy when we arrive from the Practice redirect.
+  const gateMessage = gateReasonCopy(gate.reason);
+  const gateNotice = gateMessage ? (
+    <div
+      role="alert"
+      className="rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+    >
+      {gateMessage}
+    </div>
+  ) : null;
+
   // --- Intro ---
+  let screen: ReactNode;
   if (viewMode === "intro") {
-    return (
+    screen = (
       <div className="flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
         <div className="flex flex-1 items-center justify-center">
           <div
@@ -140,14 +160,15 @@ export default function ActivationPage() {
         </div>
 
         <div className="flex flex-col gap-5 px-6 pb-10">
+          {gateNotice}
           <div className="flex flex-col gap-2">
             <h1 className="text-2xl font-semibold tracking-tight">
-              Activate Jambite {editionYear} Edition
+              Activate Jambite {yearLabel} Edition
             </h1>
             <p className="text-sm leading-5 text-muted-foreground">
               To practice official UTME past questions, use the AI tutor, track
               mock scores, and enjoy full offline CBT access, activate your{" "}
-              {editionYear} Edition on this device.
+              {yearLabel} Edition on this device.
             </p>
           </div>
 
@@ -169,178 +190,149 @@ export default function ActivationPage() {
         </div>
 
         <WhatsAppFloat />
-        <ActivationGuideModal
-          visible={guideVisible}
-          onClose={() => setGuideVisible(false)}
-          onProceedToActivate={() => setViewMode("form")}
-          productId={productId}
-          editionYear={editionYear}
-        />
       </div>
     );
   }
 
   // --- Form ---
-  return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
-      <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-6 pb-24">
-          <button
-            type="button"
-            onClick={() => setViewMode("intro")}
-            className="flex w-fit items-center gap-2 py-1 text-sm font-medium"
-          >
-            <ArrowLeft className="h-5 w-5" />
-            Back
-          </button>
+  else {
+    screen = (
+      <div className="flex h-screen w-full flex-col overflow-hidden bg-background text-foreground">
+        <div className="flex-1 overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-6 pb-24">
+            <button
+              type="button"
+              onClick={() => setViewMode("intro")}
+              className="flex w-fit items-center gap-2 py-1 text-sm font-medium"
+            >
+              <ArrowLeft className="h-5 w-5" />
+              Back
+            </button>
 
-          <SurfaceCard>
-            <div className="flex flex-col gap-5">
-              <div>
-                <h1 className="text-xl font-semibold tracking-tight">
-                  Activate {editionYear} Edition
-                </h1>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  To prepare for the {editionYear} UTME exams, activate your app
-                  edition once!
-                </p>
-              </div>
-
-              {!isEmailVerified && (
-                <div className="flex flex-col gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3">
-                  <span className="text-sm font-semibold text-destructive">
-                    Email Verification Required
-                  </span>
-                  <span className="text-xs text-destructive">
-                    You must verify your email address before activating. Check
-                    your inbox for the verification code sent during sign-up.
-                  </span>
-                  <AppButton
-                    label="Verify Email"
-                    tone="ghost"
-                    onPress={() => navigate("/auth")}
-                  />
+            <SurfaceCard>
+              <div className="flex flex-col gap-5">
+                {gateNotice}
+                <div>
+                  <h1 className="text-xl font-semibold tracking-tight">
+                    Activate {yearLabel} Edition
+                  </h1>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    To prepare for the {yearLabel} UTME exams, activate this
+                    device with a {yearLabel} Edition code.
+                  </p>
                 </div>
-              )}
 
-              {/* Product ID */}
-              <div className="flex flex-col gap-2 rounded-2xl bg-muted/40 p-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
-                    Product ID
+                {!isEmailVerified && (
+                  <div className="flex flex-col gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3">
+                    <span className="text-sm font-semibold text-destructive">
+                      Email Verification Required
+                    </span>
+                    <span className="text-xs text-destructive">
+                      You must verify your email address before activating.
+                      Check your inbox for the verification code sent during
+                      sign-up.
+                    </span>
+                    <AppButton
+                      label="Verify Email"
+                      tone="ghost"
+                      onPress={() => navigate("/auth")}
+                    />
+                  </div>
+                )}
+
+                {/* Product ID — shared with the guide modal */}
+                <ProductIdBox productId={productId} />
+
+                {/* Guide link */}
+                <button
+                  type="button"
+                  onClick={() => setGuideVisible(true)}
+                  className="flex items-center justify-between rounded-2xl border border-border bg-muted/40 p-2"
+                >
+                  <span className="flex flex-1 items-center gap-2">
+                    <HelpCircle
+                      className="h-4 w-4"
+                      style={{ color: "var(--color-tint-text)" }}
+                    />
+                    <span className="flex-1 text-xs font-medium">
+                      How to get an activation key on your own
+                    </span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={copyProductId}
-                    disabled={!productId}
-                    className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium disabled:opacity-40"
-                    style={{
-                      backgroundColor: copied
-                        ? "var(--color-success-bg)"
-                        : "transparent",
-                    }}
+                  <span
+                    className="text-xs font-bold"
+                    style={{ color: "var(--color-tint-text)" }}
                   >
-                    {copied ? (
-                      <Check
+                    View Guide
+                  </span>
+                </button>
+
+                {/* Code input */}
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium text-muted-foreground">
+                      Activation code
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void pasteCode()}
+                      className="flex items-center gap-1.5 rounded-lg bg-muted px-2.5 py-1 text-xs font-medium"
+                    >
+                      <Copy
                         className="h-3.5 w-3.5"
                         style={{ color: "var(--color-tint-text)" }}
                       />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    {copied ? "Copied" : "Copy"}
-                  </button>
-                </div>
-                <span className="select-all font-mono text-base font-semibold tracking-wider">
-                  {productId || "Preparing product ID..."}
-                </span>
-                <span className="text-xs leading-6 text-muted-foreground">
-                  Copy this Product ID to generate your activation key online or
-                  via an agent.
-                </span>
-              </div>
-
-              {/* Guide link */}
-              <button
-                type="button"
-                onClick={() => setGuideVisible(true)}
-                className="flex items-center justify-between rounded-2xl border border-border bg-muted/40 p-2"
-              >
-                <span className="flex flex-1 items-center gap-2">
-                  <HelpCircle
-                    className="h-4 w-4"
-                    style={{ color: "var(--color-tint-text)" }}
+                      Paste
+                    </button>
+                  </div>
+                  <input
+                    value={code}
+                    onChange={(e) => handleCodeChange(e.target.value)}
+                    autoCapitalize="characters"
+                    placeholder="XXXX-XXXX-XXXX"
+                    className="w-full rounded-2xl border border-input bg-background p-3 font-mono text-sm text-foreground outline-none focus:ring-1 focus:ring-ring"
                   />
-                  <span className="flex-1 text-xs font-medium">
-                    How to get an activation key on your own
-                  </span>
-                </span>
-                <span
-                  className="text-xs font-bold"
-                  style={{ color: "var(--color-tint-text)" }}
-                >
-                  View Guide
-                </span>
-              </button>
-
-              {/* Code input */}
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-muted-foreground">
-                    Activation code
-                  </span>
-                  <button
-                    type="button"
-                    onClick={pasteCode}
-                    className="flex items-center gap-1.5 rounded-lg bg-muted px-2.5 py-1 text-xs font-medium"
-                  >
-                    <Copy
-                      className="h-3.5 w-3.5"
-                      style={{ color: "var(--color-tint-text)" }}
-                    />
-                    Paste
-                  </button>
                 </div>
-                <input
-                  value={code}
-                  onChange={(e) => handleCodeChange(e.target.value)}
-                  autoCapitalize="characters"
-                  placeholder="XXXX-XXXX-XXXX"
-                  className="w-full rounded-2xl border border-input bg-background p-3 font-mono text-sm text-foreground outline-none focus:ring-1 focus:ring-ring"
+
+                {error && (
+                  <div className="rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+                    {error}
+                  </div>
+                )}
+
+                <AppButton
+                  label={
+                    isEmailVerified
+                      ? `Unlock ${yearLabel} Edition`
+                      : "Verify email to unlock"
+                  }
+                  loading={submitting}
+                  disabled={
+                    !code.trim() || !productId || submitting || !isEmailVerified
+                  }
+                  onPress={handleActivate}
                 />
               </div>
-
-              {error && (
-                <div className="rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-                  {error}
-                </div>
-              )}
-
-              <AppButton
-                label={
-                  isEmailVerified
-                    ? `Unlock ${editionYear} Edition`
-                    : "Verify email to unlock"
-                }
-                loading={submitting}
-                disabled={
-                  !code.trim() || !productId || submitting || !isEmailVerified
-                }
-                onPress={handleActivate}
-              />
-            </div>
-          </SurfaceCard>
+            </SurfaceCard>
+          </div>
         </div>
-      </div>
 
-      <WhatsAppFloat />
+        <WhatsAppFloat />
+      </div>
+    );
+  }
+
+  // One guide modal mount serves both entry points. Its Proceed handler opens
+  // the activation portal for both paths before showing the code-entry form.
+  return (
+    <>
+      {screen}
       <ActivationGuideModal
         visible={guideVisible}
         onClose={() => setGuideVisible(false)}
-        onProceedToActivate={() => {}}
+        onProceedToActivate={() => setViewMode("form")}
         productId={productId}
         editionYear={editionYear}
       />
-    </div>
+    </>
   );
 }

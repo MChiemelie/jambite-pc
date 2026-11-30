@@ -12,8 +12,7 @@ vi.mock("@/libraries/web-api", () => ({
 const SCHEMA = `
 CREATE TABLE users (
   userId TEXT PRIMARY KEY NOT NULL, email TEXT, fullname TEXT, birthday TEXT,
-  phone TEXT, gender TEXT, location TEXT, subjects TEXT, trials INTEGER DEFAULT 0,
-  currentStreak INTEGER DEFAULT 0, longestStreak INTEGER DEFAULT 0,
+  phone TEXT, gender TEXT, location TEXT, subjects TEXT, currentStreak INTEGER DEFAULT 0, longestStreak INTEGER DEFAULT 0,
   lastPractice TEXT, ai INTEGER DEFAULT 0, synced INTEGER DEFAULT 0,
   lastUpdated TEXT, data TEXT
 );

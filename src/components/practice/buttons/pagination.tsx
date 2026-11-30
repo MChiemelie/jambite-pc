@@ -1,22 +1,18 @@
 "use client";
 
+import { useCurrentQuestionData } from "@/hooks/use-current-question-data";
 import {
   useCurrentQuestion,
   usePracticeActions,
-  useQuestions,
   useSelectedAnswers,
-  useSelectedSubject,
 } from "@/stores/practice";
 
 export default function Pagination() {
-  const questions = useQuestions();
   const selectedAnswers = useSelectedAnswers();
-  const subject = useSelectedSubject();
   const currentQuestion = useCurrentQuestion();
+  const { currentQuestionsData } = useCurrentQuestionData();
 
   const { setCurrentQuestion } = usePracticeActions();
-
-  const currentQuestionsData = questions[subject] ?? [];
 
   const handlePaginationClick = (i: number) => setCurrentQuestion(i);
 

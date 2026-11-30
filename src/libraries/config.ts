@@ -15,11 +15,15 @@ export const APP_URL = readEnv(
   "https://jambite.app",
 );
 
-/** Activation host. `/api/activate/verify` here is public (no auth) and CORS-enabled. */
+/** Portal where students buy tokens and generate activation codes. The app only links to it. */
 export const ACTIVATE_URL = readEnv(
   import.meta.env.VITE_ACTIVATE_URL,
   "https://activate.jambite.app",
 );
+
+/** WhatsApp community used by the activation guide and the floating help button. */
+export const WHATSAPP_URL =
+  "https://chat.whatsapp.com/HoswIFgOeKC5RebsUQzvgj?s=sh&p=a&ilr=1";
 
 /** Better Auth origin used by the auth client. */
 export const BETTER_AUTH_URL = readEnv(
@@ -33,6 +37,6 @@ export const BETTER_AUTH_URL = readEnv(
  * public client rather than the web client secret.
  */
 export const GOOGLE_CLIENT_ID = readEnv(
-  import.meta.env.VITE_GOOGLE_CLIENT_ID ?? import.meta.env.GOOGLE_CLIENT_ID,
+  import.meta.env.VITE_GOOGLE_CLIENT_ID,
   "",
 );

@@ -1,21 +1,10 @@
 "use client";
 
 import { Options, QuestionSection } from "@/components/practice";
-import {
-  useCurrentQuestion,
-  useQuestions,
-  useSelectedSubject,
-} from "@/stores/practice";
-import type { Question } from "@/types";
+import { useCurrentQuestionData } from "@/hooks/use-current-question-data";
 
 export default function QuestionBlock() {
-  const currentQuestion = useCurrentQuestion();
-  const questions = useQuestions();
-  const selectedSubject = useSelectedSubject();
-
-  const currentQuestionsData = questions[selectedSubject] ?? [];
-  const currentQuestionData: Question | undefined =
-    currentQuestionsData[currentQuestion];
+  const { currentQuestionData } = useCurrentQuestionData();
 
   return (
     <>

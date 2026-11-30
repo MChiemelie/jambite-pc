@@ -32,8 +32,9 @@ export async function readAuthMeta(): Promise<PersistedAuthMeta> {
     const raw = await getSecureItem(AUTH_META_KEY);
     if (!raw) return DEFAULT_AUTH_META;
     return normalizeAuthMeta(JSON.parse(raw));
-  } catch (error) {
-    console.error("[AUTH-META] readAuthMeta error", error);
+  } catch {
+    // Fail closed: no readable meta means there is no authenticated session.
+    // Never log the error — it can embed the session secret.
     return DEFAULT_AUTH_META;
   }
 }

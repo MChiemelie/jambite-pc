@@ -195,7 +195,6 @@ export async function verifyActivationCode(
   productId: string,
   code: string,
   appVersion?: string,
-  buildNumber?: string,
   majorVersion?: number,
 ): Promise<ActivationVerifyResult> {
   const controller = new AbortController();
@@ -204,13 +203,7 @@ export async function verifyActivationCode(
   try {
     const response = await request("/api/activate/verify", {
       method: "POST",
-      body: JSON.stringify({
-        productId,
-        code,
-        appVersion,
-        buildNumber,
-        majorVersion,
-      }),
+      body: JSON.stringify({ productId, code, appVersion, majorVersion }),
       signal: controller.signal,
     });
 
@@ -218,22 +211,40 @@ export async function verifyActivationCode(
       return {
         valid: false,
         networkError: response.status >= 500,
-        errorMessage: `Server error (${response.status}). Please try again.`,
+        errorMessage:
+          response.status === 401
+            ? "Your session expired. Sign in again and retry."
+            : response.status === 429
+              ? "Too many attempts. Wait a minute and try again."
+              : `Server error (${response.status}). Please try again.`,
       };
     }
 
     const result = await response.json();
+    const reason =
+      typeof result.reason === "string" && result.reason.length > 0
+        ? result.reason
+        : undefined;
+
     if (result.requiresReactivation) {
       return {
         valid: false,
         requiresReactivation: true,
-        reason: result.reason,
+        reason,
+        errorMessage: reason,
       };
     }
-    return {
-      valid: result.valid === true,
-      expiresAt: result.expiresAt ?? null,
-    };
+    if (result.valid !== true) {
+      return {
+        valid: false,
+        reason,
+        errorMessage:
+          reason ??
+          "That code doesn't match this Product ID. Check the ID and try again.",
+      };
+    }
+
+    return { valid: true, expiresAt: result.expiresAt ?? null };
   } catch (error: any) {
     const isAbort = error?.name === "AbortError";
     return {

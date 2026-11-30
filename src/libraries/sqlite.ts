@@ -18,6 +18,32 @@ export interface MigrationHooks {
   restore(): Promise<void>;
 }
 
+/**
+ * One statement in a Rust-managed transaction. `sql` keeps `$1..$n` placeholders
+ * and `params` is the matching positional array; the Rust command binds them.
+ */
+export interface TransactionStatement {
+  sql: string;
+  params?: readonly unknown[];
+}
+
+/**
+ * Run an ordered batch on ONE Rust-owned SQLite transaction. Rust opens the
+ * connection, BEGIN/COMMITs and ROLLBACKs on failure, so callers must never
+ * wrap this in their own BEGIN/COMMIT (and must not change `journal_mode`
+ * inside it).
+ */
+export async function executeTransaction(
+  statements: readonly TransactionStatement[],
+): Promise<void> {
+  await invoke("execute_transaction", {
+    statements: statements.map(({ sql, params = [] }) => ({
+      sql,
+      params: [...params],
+    })),
+  });
+}
+
 // ── Canonical schema (mirrors mobile's libraries/database.ts verbatim) ────
 // `secure_store` is deliberately absent: Rust owns that PC-only table.
 const CREATE_ACTIVATION_STATE = `CREATE TABLE IF NOT EXISTS activation_state (
@@ -41,7 +67,6 @@ const CREATE_USERS = `CREATE TABLE IF NOT EXISTS users (
   gender TEXT,
   location TEXT,
   subjects TEXT,
-  trials INTEGER DEFAULT 0,
   currentStreak INTEGER DEFAULT 0,
   longestStreak INTEGER DEFAULT 0,
   lastPractice TEXT,
@@ -115,24 +140,22 @@ async function columnsOf(db: SQLDatabase, table: string): Promise<string[]> {
   return rows.map((row) => row.name);
 }
 
-async function rebuildTable(
-  db: SQLDatabase,
+/** Same rebuild logic as before, but emitted as ordered statements instead of writes. */
+function rebuildTableStatements(
+  columns: string[],
   table: string,
   createSql: string,
   copySql: string,
   isLegacy: (columns: string[]) => boolean,
-): Promise<void> {
-  const columns = await columnsOf(db, table);
-  if (columns.length === 0) {
-    await db.execute(createSql);
-    return;
-  }
-  if (!isLegacy(columns)) return;
-
-  await db.execute(`ALTER TABLE ${table} RENAME TO ${table}_legacy`);
-  await db.execute(createSql);
-  await db.execute(copySql);
-  await db.execute(`DROP TABLE ${table}_legacy`);
+): TransactionStatement[] {
+  if (columns.length === 0) return [{ sql: createSql }];
+  if (!isLegacy(columns)) return [];
+  return [
+    { sql: `ALTER TABLE ${table} RENAME TO ${table}_legacy` },
+    { sql: createSql },
+    { sql: copySql },
+    { sql: `DROP TABLE ${table}_legacy` },
+  ];
 }
 
 const CANONICAL_ACTIVATION_COLUMNS = [
@@ -170,28 +193,31 @@ export async function migrateDatabase(
   // Backup before the first write, including the WAL mode change.
   await hooks.backup();
   await setPragmas(db);
-  await db.execute("BEGIN IMMEDIATE");
+  // Read the schema first: the whole batch is decided before the single write.
+  const userColumns = await columnsOf(db, "users");
+  const practiceColumns = await columnsOf(db, "practices");
+  const performanceColumns = await columnsOf(db, "performances");
+  const activationColumns = await columnsOf(db, "activation_state");
 
-  try {
-    await rebuildTable(
-      db,
+  const statements: TransactionStatement[] = [
+    ...rebuildTableStatements(
+      userColumns,
       "users",
       CREATE_USERS,
       `INSERT INTO users (
         userId, email, fullname, birthday, phone, gender, location, subjects,
-        trials, currentStreak, longestStreak, lastPractice, ai, synced,
+        currentStreak, longestStreak, lastPractice, ai, synced,
         lastUpdated, data
       ) SELECT
         userId, email, fullname, birthday, phone, gender, location, subjects,
-        COALESCE(trials, 0), COALESCE(currentStreak, 0),
+        COALESCE(currentStreak, 0),
         COALESCE(longestStreak, 0), lastPractice, COALESCE(ai, 0),
         COALESCE(synced, 0), lastUpdated, data
       FROM users_legacy`,
       (columns) => columns.includes("firstname"),
-    );
-
-    await rebuildTable(
-      db,
+    ),
+    ...rebuildTableStatements(
+      practiceColumns,
       "practices",
       CREATE_PRACTICES,
       `INSERT INTO practices (
@@ -204,10 +230,9 @@ export async function migrateDatabase(
         COALESCE(synced, 0), COALESCE(created_at, timestamp)
       FROM practices_legacy`,
       (columns) => columns.includes("created_at"),
-    );
-
-    await rebuildTable(
-      db,
+    ),
+    ...rebuildTableStatements(
+      performanceColumns,
       "performances",
       CREATE_PERFORMANCES,
       `INSERT INTO performances (
@@ -220,10 +245,9 @@ export async function migrateDatabase(
         COALESCE(created_at, datetime('now'))
       FROM performances_legacy`,
       (columns) => columns.includes("created_at"),
-    );
-
-    await rebuildTable(
-      db,
+    ),
+    ...rebuildTableStatements(
+      activationColumns,
       "activation_state",
       CREATE_ACTIVATION_STATE,
       `INSERT INTO activation_state (
@@ -238,18 +262,19 @@ export async function migrateDatabase(
         columns.some(
           (name, index) => name !== CANONICAL_ACTIVATION_COLUMNS[index],
         ),
-    );
+    ),
+    ...LEGACY_INDEXES.map((index) => ({
+      sql: `DROP INDEX IF EXISTS ${index}`,
+    })),
+    ...SCHEMA_STATEMENTS.map((sql) => ({ sql })),
+    { sql: `PRAGMA user_version = ${DATABASE_VERSION}` },
+  ];
 
-    for (const index of LEGACY_INDEXES) {
-      await db.execute(`DROP INDEX IF EXISTS ${index}`);
-    }
-    for (const statement of SCHEMA_STATEMENTS) {
-      await db.execute(statement);
-    }
-    await db.execute(`PRAGMA user_version = ${DATABASE_VERSION}`);
-    await db.execute("COMMIT");
+  try {
+    // Rust owns BEGIN/COMMIT/ROLLBACK for this entire ordered batch.
+    await executeTransaction(statements);
   } catch (error) {
-    await db.execute("ROLLBACK").catch(() => {});
+    // Rollback is handled by Rust; still close the stale handle and restore.
     await db.close?.().catch(() => {});
     await hooks.restore();
     throw error;

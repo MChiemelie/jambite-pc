@@ -8,8 +8,6 @@ interface NeonUser {
 export interface User extends NeonUser {
   fullname: string;
   email: string;
-  trials: number;
-  tokens: number;
   currentStreak: number;
   longestStreak: number;
   lastPractice?: string | null;
@@ -21,9 +19,7 @@ export interface User extends NeonUser {
   gender?: "male" | "female";
   phone?: string | null;
   userId: string;
-  paystackId?: number;
   emailVerified?: boolean;
   ai?: boolean;
-  paid?: boolean;
   synced?: boolean;
 }

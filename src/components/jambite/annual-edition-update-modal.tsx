@@ -6,14 +6,10 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { ACTIVATE_URL } from "@/libraries/config";
+import { openExternalUrl } from "@/libraries/open-url";
+import type { AnnualEditionInfo } from "@/types/update";
 import { AppButton, SurfaceCard } from "./ui";
-
-export type AnnualEditionInfo = {
-  isNewAnnualEdition: boolean;
-  currentMajorVersion: number;
-  latestMajorVersion: number;
-  latestVersion: string;
-};
 
 type AnnualEditionUpdateModalProps = {
   visible: boolean;
@@ -39,11 +35,11 @@ export function AnnualEditionUpdateModal({
     : `Update Available (v${updateInfo.latestVersion})`;
 
   const subtitle = isAnnualUpgrade
-    ? `A new academic year edition has been released with updated syllabus and questions.`
+    ? `A new academic year edition has been released with updated syllabus and questions. A new code is needed for the new edition.`
     : `A new update is available with improvements and performance fixes.`;
 
   const handleOpenDownload = () => {
-    window.open("https://jambite.app", "_blank");
+    void openExternalUrl(ACTIVATE_URL);
   };
 
   return (
@@ -108,7 +104,8 @@ export function AnnualEditionUpdateModal({
                   edition app, activations apply per examination year. Your{" "}
                   {currentYear} activation covered the {currentYear} syllabus.
                   Activating the {targetYear} edition unlocks all new past
-                  questions and updates.
+                  questions and updates. A new activation code is needed for the
+                  new edition.
                 </p>
               </div>
             )}

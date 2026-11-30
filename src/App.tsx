@@ -13,6 +13,7 @@ import {
 } from "@/components/custom";
 import { AppButton, SurfaceCard } from "@/components/jambite/ui";
 import Sidebar from "@/components/sidebar/sidebar";
+import { useInstallAccessStateListeners } from "@/hooks/use-access-state";
 import { useRealtimeSubscription } from "@/hooks/use-realtime-subscription";
 import { hasGivenConsent } from "@/services/privacy-consent";
 import {
@@ -23,7 +24,6 @@ import {
   HistoryPage,
   LeaderboardPage,
   PracticeDetailsPage,
-  PracticePage,
   ProfilePage,
   ResetPasswordPage,
   SubjectsPage,
@@ -33,6 +33,9 @@ import { useAuthStore } from "./stores/auth";
 import { useUserStore } from "./stores/user";
 
 const AnalyticsPage = lazy(() => import("./pages/Analytics"));
+const PracticePage = lazy(() =>
+  import("./pages/Practice").then((m) => ({ default: m.PracticePage })),
+);
 
 function SessionLostDialog({
   onContinueOffline,
@@ -40,29 +43,29 @@ function SessionLostDialog({
   onContinueOffline: () => void;
 }) {
   const logout = useAuthStore((s) => s.logout);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
       <SurfaceCard className="w-full max-w-sm">
         <div className="flex flex-col gap-4">
           <div>
             <h2 className="text-lg font-semibold tracking-tight">
-              Session expired
+              Sign In Required
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Your sign-in session has expired. You can continue offline with
-              limited features, or sign in again.
+              You are back online. Sign in again to use AI.
             </p>
           </div>
-          <AppButton
-            label="Continue Offline"
-            tone="ghost"
-            onPress={onContinueOffline}
-          />
+          {signOutError ? (
+            <p className="text-sm text-destructive">{signOutError}</p>
+          ) : null}
+          <AppButton label="Later" tone="ghost" onPress={onContinueOffline} />
           <AppButton
             label="Sign In"
             onPress={() => {
               onContinueOffline();
-              void logout();
+              setSignOutError(null);
+              void logout().catch(() => setSignOutError("Sign-out failed"));
             }}
           />
         </div>
@@ -81,6 +84,9 @@ function App() {
   } = useUserStore();
   const [consentGiven, setConsentGiven] = useState(() => hasGivenConsent());
   const booted = useRef(false);
+
+  // One pair of connectivity listeners for the whole app.
+  useInstallAccessStateListeners();
 
   // Boot the session once, after privacy consent. Without this the auth store
   // stays at its initial `isLoading: true` and the app never leaves <Loading />.
@@ -115,7 +121,14 @@ function App() {
           </>
         ) : (
           <>
-            <Route path="/practice" element={<PracticePage />} />
+            <Route
+              path="/practice"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <PracticePage />
+                </Suspense>
+              }
+            />
             <Route path="/activate" element={<ActivationPage />} />
             <Route path="/practice/:id" element={<PracticeDetailsPage />} />
             <Route path="/subjects" element={<SubjectsPage />} />

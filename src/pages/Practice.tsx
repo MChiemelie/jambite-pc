@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Status from "@/components/custom/status";
-import { LoadingBlock } from "@/components/custom/ui";
+import { AppButton, LoadingBlock, SurfaceCard } from "@/components/custom/ui";
 import { useFetchQuestions } from "@/hooks/use-questions";
-import { useActivationStore } from "@/stores/activation";
+import { usePracticeGate } from "@/stores/activation";
 import type { User } from "@/types";
 import { Practice } from "../components/practice";
 import { useAuthStore } from "../stores/auth";
 import {
   useFetchData,
+  useHasUnfinishedSession,
   usePracticeActions,
   usePracticeStore,
   useQuestions,
@@ -18,18 +19,36 @@ import {
 export function PracticePage() {
   const navigate = useNavigate();
   const hasStarted = useRef(false);
+  const gateChecked = useRef(false);
+  const gate = usePracticeGate();
   const selectedSubjectsParameters = useSelectedSubjectsParameters();
-  const fetchData = useFetchData();
+  const storedFetchData = useFetchData();
   const storedQuestions = useQuestions();
+  const hasUnfinishedSession = useHasUnfinishedSession();
 
-  const { setUser, setQuestions, setFetchData } = usePracticeActions();
+  const {
+    setUser,
+    setQuestions,
+    setFetchData,
+    resumeSavedSession,
+    discardSavedSession,
+  } = usePracticeActions();
   const user = useAuthStore((state) => state.user);
-  const isActivated = useActivationStore((state) => state.isActivated);
-  const isActivationLoading = useActivationStore((state) => state.isLoading);
-  const { questions, questionsLoading } = useFetchQuestions(fetchData);
 
   const [started, setStarted] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [resumePromptResolved, setResumePromptResolved] = useState(false);
+
+  const gateAllowed = !gate.isLoading && gate.allowed;
+  const showResumeBanner =
+    hydrated && hasUnfinishedSession && !resumePromptResolved;
+
+  // Nothing fetches or starts until the gate has resolved and the resume
+  // prompt has been answered.
+  const fetchData = gateAllowed && !showResumeBanner && storedFetchData;
+
+  const { questions, questionsLoading, questionsError, retry } =
+    useFetchQuestions(fetchData);
 
   const hasStoredQuestions =
     storedQuestions &&
@@ -56,6 +75,7 @@ export function PracticePage() {
 
   const startPractice = useCallback(async () => {
     if (hasStarted.current) return;
+    if (!gateAllowed || showResumeBanner) return;
     if (!questionsReady) return;
 
     hasStarted.current = true;
@@ -70,6 +90,8 @@ export function PracticePage() {
 
     setStarted(true);
   }, [
+    gateAllowed,
+    showResumeBanner,
     questionsReady,
     user,
     questions,
@@ -84,41 +106,114 @@ export function PracticePage() {
     });
   }, []);
 
-  // Activation gates CBT practice only — everything else stays available.
+  // Read the gate once. No activation recheck once the session is underway.
   useEffect(() => {
-    if (isActivationLoading) return;
-    if (!isActivated) {
+    if (gate.isLoading || gateChecked.current) return;
+    gateChecked.current = true;
+    if (!gate.allowed) {
       navigate("/activate", { replace: true });
     }
-  }, [isActivationLoading, isActivated, navigate]);
+  }, [gate.isLoading, gate.allowed, navigate]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !gateAllowed || showResumeBanner) return;
     if (selectedSubjectsParameters.length < 3) {
       navigate("/");
     }
-  }, [hydrated, selectedSubjectsParameters, navigate]);
+  }, [
+    hydrated,
+    gateAllowed,
+    showResumeBanner,
+    selectedSubjectsParameters,
+    navigate,
+  ]);
 
   useEffect(() => {
+    if (!gateAllowed || showResumeBanner) return;
     if (hasStoredQuestions) {
-      if (fetchData) {
+      if (storedFetchData) {
         setFetchData(false);
       }
     } else {
-      if (!fetchData) {
+      if (!storedFetchData) {
         setFetchData(true);
       }
     }
-  }, [hasStoredQuestions, fetchData, setFetchData]);
+  }, [
+    gateAllowed,
+    showResumeBanner,
+    hasStoredQuestions,
+    storedFetchData,
+    setFetchData,
+  ]);
 
   useEffect(() => {
-    if (questionsReady && !started) {
+    if (questionsReady && !started && gateAllowed && !showResumeBanner) {
       startPractice();
     }
-  }, [questionsReady, started, startPractice]);
+  }, [questionsReady, started, gateAllowed, showResumeBanner, startPractice]);
 
-  if (!isActivationLoading && !isActivated) {
+  const handleResume = useCallback(async () => {
+    await resumeSavedSession();
+    setResumePromptResolved(true);
+  }, [resumeSavedSession]);
+
+  const handleDiscard = useCallback(() => {
+    discardSavedSession();
+    setResumePromptResolved(true);
+  }, [discardSavedSession]);
+
+  if (gate.isLoading) {
+    return <LoadingBlock label="Checking access..." />;
+  }
+
+  if (!gate.allowed) {
     return <LoadingBlock label="Activation required to practice..." />;
+  }
+
+  if (showResumeBanner) {
+    return (
+      <SurfaceCard className="mx-auto mt-16 w-fit">
+        <div className="flex flex-col gap-3">
+          <p className="text-sm font-medium">
+            You have an unfinished practice.
+          </p>
+          <div className="flex flex-row gap-2">
+            <AppButton
+              label="Resume"
+              size="short"
+              onPress={() => void handleResume()}
+            />
+            <AppButton
+              label="Discard"
+              tone="ghost"
+              size="short"
+              onPress={handleDiscard}
+            />
+          </div>
+        </div>
+      </SurfaceCard>
+    );
+  }
+
+  if (questionsError) {
+    return (
+      <SurfaceCard className="mx-auto mt-16 w-fit">
+        <div className="flex flex-col gap-3">
+          <img
+            src="/images/icons/wifi.png"
+            alt=""
+            width={48}
+            height={48}
+            className="mx-auto h-12 w-12 object-contain"
+          />
+          <p className="text-sm font-medium text-destructive">
+            Could not load questions.
+          </p>
+          <AppButton label="Retry" size="short" onPress={retry} />
+        </div>
+      </SurfaceCard>
+    );
   }
 
   if (!started) {

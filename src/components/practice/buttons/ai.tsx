@@ -1,16 +1,8 @@
 "use client";
 
 import { Spinner } from "@/components/shadcn/spinner";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/shadcn/tooltip";
 import { useUser } from "@/contexts";
 import { useAIReviewStream } from "@/contexts/ai";
-import { useOnlineStatus } from "@/hooks/use-online-status";
-import { useActivationStore } from "@/stores/activation";
 import {
   useAiReviews,
   useCurrentQuestion,
@@ -33,9 +25,6 @@ export default function AIButton() {
   const existing = useAiReviews()[subject]?.[q?.id] || "";
   const { submitNewMessage, loading } = useAIReviewStream();
   const { setPendingReview } = usePracticeActions();
-  const isOnline = useOnlineStatus();
-  const { isActivated } = useActivationStore.getState();
-  const hasAI = isActivated;
 
   if (!submitted || !user || !q) {
     return null;
@@ -43,9 +32,7 @@ export default function AIButton() {
 
   const handleClick = (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading || existing || !isOnline || !hasAI) {
-      return;
-    }
+    if (loading || existing) return;
 
     setPendingReview({ subject, questionId: q.id });
 
@@ -58,16 +45,15 @@ export default function AIButton() {
     submitNewMessage(prompt);
   };
 
-  const isDisabled = !!existing || loading || !isOnline || !hasAI;
+  const isDisabled = !!existing || loading;
 
-  const Button = (
+  return (
     <button
       onClick={handleClick}
       type="submit"
       disabled={isDisabled}
       className={cn(
         "bg-tint col-span-1 w-full h-full rounded-2xl py-1 text-sm text-on-tint md:text-lg",
-        (!isOnline || !hasAI) && "opacity-50 cursor-not-allowed",
       )}
     >
       {existing ? (
@@ -81,25 +67,4 @@ export default function AIButton() {
       )}
     </button>
   );
-
-  if (!isOnline || !hasAI) {
-    return (
-      <TooltipProvider>
-        <Tooltip delayDuration={0}>
-          <TooltipTrigger asChild>
-            <span className="col-span-1 cursor-not-allowed">{Button}</span>
-          </TooltipTrigger>
-          <TooltipContent>
-            <p>
-              {!isOnline
-                ? "This needs internet connection"
-                : "AI is not enabled"}
-            </p>
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-    );
-  }
-
-  return Button;
 }

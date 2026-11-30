@@ -1,9 +1,6 @@
-import { postPerformances, postPractice } from "@/services/practice";
+import { savePracticeBundle } from "@/services/practice";
 import { syncData } from "@/services/sync";
 import type { PracticeActions, PracticeStore, Question } from "@/types";
-import { updateStreak } from "./streak";
-
-const generateId = () => crypto.randomUUID();
 
 export function selectAnswer(
   s: PracticeStore,
@@ -58,7 +55,7 @@ const generateFeedbackMessage = (ua: string, ca: string) => ({
   correctAnswer: ca.toUpperCase(),
 });
 
-const calculateScores = (
+export const calculateScores = (
   subjects: string[],
   questions: Record<string, Question[]>,
   selectedAnswers: Record<number, string>,
@@ -87,12 +84,29 @@ const calculateScores = (
   return { feedback, subjectScores, totalCorrect, totalQuestions };
 };
 
+/** Rounded per-subject percentages summed to the PC's /400 score. */
+export const calculateTotalScore = (
+  subjectScores: Record<string, number>,
+  questions: Record<string, Question[]>,
+): number =>
+  Object.keys(subjectScores).reduce((acc, subject) => {
+    const totalForSubject = questions[subject]?.length || 0;
+    if (totalForSubject > 0) {
+      return (
+        acc +
+        Number(((subjectScores[subject] / totalForSubject) * 100).toFixed())
+      );
+    }
+    return acc;
+  }, 0);
+
 export async function submitPractice(
   get: () => PracticeStore & { actions: PracticeActions },
   set: (partial: Partial<PracticeStore>) => void,
   userOverride?: any,
 ) {
   const s = get();
+  if (s.loading || s.submitted) return;
   let user = userOverride || s.user;
 
   if (user && !user.$id && (user.id || user.userId)) {
@@ -123,41 +137,22 @@ export async function submitPractice(
   const { feedback, subjectScores, totalCorrect, totalQuestions } =
     calculateScores(subjects, s.questions, s.selectedAnswers);
 
-  const totalScore = Object.keys(subjectScores).reduce((acc, subject) => {
-    const totalForSubject = questions[subject]?.length || 0;
-    if (totalForSubject > 0) {
-      const percentage = Number(
-        ((subjectScores[subject] / totalForSubject) * 100).toFixed(),
-      );
-      return acc + percentage;
-    }
-    return acc;
-  }, 0);
+  const totalScore = calculateTotalScore(subjectScores, questions);
 
   const duration = initialCountdown - countdown;
 
   try {
-    const practiceId = generateId();
-
-    await postPractice(
-      {
-        timestamp: new Date().toISOString(),
-        duration,
-        // feedback: "",
-        userId: user.userId || user.$id,
-        // completed: true,
-        totalScore,
-        totalCorrect,
-        totalQuestions,
-        totalAttempts: s.totalNumberAttempted,
-      },
-      practiceId,
-    );
-
-    await postPerformances(
-      Object.entries(subjectScores).map(([sub, correct]) => ({
-        userId: user.userId || user.$id,
-        practiceId,
+    const timestamp = new Date().toISOString();
+    await savePracticeBundle({
+      timestamp,
+      duration,
+      userId: user.userId || user.$id,
+      totalScore,
+      totalCorrect,
+      totalQuestions,
+      totalAttempts: s.totalNumberAttempted,
+      user,
+      performances: Object.entries(subjectScores).map(([sub, correct]) => ({
         subject: sub,
         correct,
         attempts: s.numberAttempted[sub] || 0,
@@ -166,9 +161,7 @@ export async function submitPractice(
           (correct / Math.max(1, s.questions[sub]?.length || 1)) * 100,
         ),
       })),
-    );
-
-    await updateStreak(user, true);
+    });
 
     // Local-first: sync the new practice/performances to the web API.
     void syncData().catch(() => {});

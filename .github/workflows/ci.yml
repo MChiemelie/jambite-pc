@@ -1,16 +1,12 @@
 name: CI
-permissions:
-  contents: write
-  pull-requests: write
+
 on:
   push:
     branches:
       - main
-      - dev
   pull_request:
     branches:
       - main
-      - dev
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -18,79 +14,41 @@ concurrency:
 
 jobs:
   ci:
-    runs-on: ubuntu-latest
-    env:
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-    strategy:
-      matrix:
-        node-version: [20.x]
-
+    runs-on: windows-latest
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
 
-      - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
-          cache: 'pnpm'
+          node-version: 20.x
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
 
       - name: Install dependencies
-        run: pnpm install --ignore-scripts
+        run: pnpm install --frozen-lockfile
 
-      - name: Check OPENAI key presence (safe — does NOT print the value)
-        run: |
-          node -e "console.log(process.env.OPENAI_API_KEY ? 'OPENAI_API_KEY is set' : 'OPENAI_API_KEY is MISSING')"
+      - name: Check
+        run: pnpm check
 
-      - name: Run lint
-        run: pnpm biome check
+      - name: Knip
+        run: pnpm knip
 
-      - name: Run format check
-        run: pnpm biome format --changed
+      - name: Test
+        run: pnpm test
 
-      - name: Run typecheck & build
+      - name: Build web assets
         run: pnpm build
-        env:
-          NODE_ENV: production
 
-  create-pr:
-    if: github.ref == 'refs/heads/dev' && github.event_name == 'push'
-    needs: ci
-    runs-on: ubuntu-latest
+      - name: Cargo check
+        run: cargo check --manifest-path src-tauri/Cargo.toml
 
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: true
+      - name: Cargo test
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v6
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          branch: automated/dev-${{ github.run_id }}
-          base: main
-          title: 'chore: Merge dev into main'
-          body: |
-            ## Automated Pull Request
-
-            This PR was automatically created when changes were pushed to the `dev` branch.
-
-            ### Changes
-            - Auto-generated from latest `dev` branch commits
-
-            ### Checklist
-            - [ ] CI checks passed
-            - [ ] Code reviewed
-            - [ ] Ready to merge
-
-            ---
-            *This PR was created automatically by GitHub Actions*
-          labels: |
-            automated
-            dev-to-main
-          draft: false

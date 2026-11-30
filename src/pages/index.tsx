@@ -4,7 +4,6 @@ import Dashboard from "./Dashboard";
 import ForgotPasswordPage from "./ForgotPassword";
 import HistoryPage from "./History";
 import LeaderboardPage from "./Leaderboard";
-import { PracticePage } from "./Practice";
 import PracticeDetailsPage from "./PracticeDetails";
 import ProfilePage from "./Profile";
 import ResetPasswordPage from "./ResetPassword";
@@ -19,7 +18,6 @@ export {
   HistoryPage,
   LeaderboardPage,
   PracticeDetailsPage,
-  PracticePage,
   ProfilePage,
   ResetPasswordPage,
   SubjectsPage,

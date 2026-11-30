@@ -21,8 +21,7 @@ import {
 const SCHEMA = `
 CREATE TABLE users (
   userId TEXT PRIMARY KEY NOT NULL, email TEXT, fullname TEXT, birthday TEXT,
-  phone TEXT, gender TEXT, location TEXT, subjects TEXT, trials INTEGER DEFAULT 0,
-  currentStreak INTEGER DEFAULT 0, longestStreak INTEGER DEFAULT 0,
+  phone TEXT, gender TEXT, location TEXT, subjects TEXT, currentStreak INTEGER DEFAULT 0, longestStreak INTEGER DEFAULT 0,
   lastPractice TEXT, ai INTEGER DEFAULT 0, synced INTEGER DEFAULT 0,
   lastUpdated TEXT, data TEXT
 );
@@ -216,10 +215,6 @@ describe("batched local writes against real SQLite", () => {
       fullname: "Ada Lovelace",
       firstname: "Ada",
       lastname: "Lovelace",
-      tokens: 7,
-      paid: true,
-      paystackId: 99,
-      trials: 4,
       currentStreak: 0,
       longestStreak: 0,
       subjects: ["mathematics"],
@@ -228,13 +223,10 @@ describe("batched local writes against real SQLite", () => {
     const user = await getLocalUser("u1");
     expect(user?.firstname).toBe("Ada");
     expect(user?.lastname).toBe("Lovelace");
-    expect(user?.tokens).toBe(7);
-    expect(user?.paid).toBe(true);
-    expect(user?.paystackId).toBe(99);
     expect(
       raw
         .prepare(
-          "SELECT COUNT(*) AS n FROM pragma_table_info('users') WHERE name IN ('firstname','tokens','paystackId')",
+          "SELECT COUNT(*) AS n FROM pragma_table_info('users') WHERE name IN ('firstname','lastname')",
         )
         .get(),
     ).toEqual({ n: 0 });
@@ -248,8 +240,6 @@ describe("batched local writes against real SQLite", () => {
       userId: "u1",
       email: "a@b.c",
       fullname: "Ada",
-      trials: 0,
-      tokens: 0,
       currentStreak: 0,
       longestStreak: 0,
       subjects: [],

@@ -7,10 +7,8 @@ const host = process.env.TAURI_DEV_HOST;
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  // `VITE_` is the app convention; `GOOGLE_CLIENT_ID` is matched so the Google
-  // Desktop client id can be dropped in `.env` without a second name. Secrets
-  // (e.g. GOOGLE_CLIENT_SECRET) are not matched and never reach the webview.
-  envPrefix: ["VITE_", "GOOGLE_CLIENT_ID"],
+  // Only VITE_-prefixed values are public. No server secret can reach the webview.
+  envPrefix: ["VITE_"],
   plugins: [
     react({
       babel: {
@@ -46,7 +44,6 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          recharts: ["recharts"],
           lucide: ["lucide-react"],
           shadcn: [
             "@radix-ui/react-slot",

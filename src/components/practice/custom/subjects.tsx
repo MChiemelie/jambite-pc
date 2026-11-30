@@ -28,13 +28,15 @@ export default function Subjects() {
       <div className="flex w-full items-center gap-2">
         <div className="grid w-full grid-cols-2 place-items-stretch gap-2 sm:grid-cols-4 lg:max-w-3xl">
           {Object.keys(questions).map((subject) => (
-            <span
+            <button
               key={subject}
+              type="button"
               onClick={() => handleSubjectChange(subject)}
+              aria-label={`Go to ${subjectPathMap[subject] || subject} questions`}
               className={`flex w-full cursor-pointer flex-col items-center justify-center rounded-2xl p-2 text-center uppercase ${selectedSubject === subject ? "text-tint border-tint border-2" : "bg-tint text-on-tint"}`}
             >
               {subjectPathMap[subject] || subject}
-            </span>
+            </button>
           ))}
         </div>
         <span className="bg-tint hidden rounded-2xl p-2 text-on-tint md:block">

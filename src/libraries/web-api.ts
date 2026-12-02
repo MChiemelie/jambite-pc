@@ -1,6 +1,7 @@
 import { getJwt } from './auth';
 import { APP_URL } from './config';
 const WEB_API_URL = APP_URL;
+const APP_TYPE = 'pc';
 interface SyncPullResult {
   practices: Record<string, unknown>[];
   performances: Record<string, unknown>[];
@@ -24,7 +25,7 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
 }
 export async function getUserProfile(): Promise<Record<string, unknown> | null> {
   try {
-    const res = await request('/api/user/profile');
+    const res = await request(`/api/user/profile?appType=${APP_TYPE}`);
     if (!res.ok) return null;
     return (await res.json()) as Record<string, unknown>;
   } catch {
@@ -33,7 +34,7 @@ export async function getUserProfile(): Promise<Record<string, unknown> | null> 
 }
 export async function updateUserProfile(updates: Record<string, unknown>): Promise<boolean> {
   try {
-    const res = await request('/api/user/update', { method: 'POST', body: JSON.stringify(updates) });
+    const res = await request(`/api/user/update?appType=${APP_TYPE}`, { method: 'POST', body: JSON.stringify(updates) });
     return res.ok;
   } catch {
     return false;

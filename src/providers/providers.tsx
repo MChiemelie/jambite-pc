@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { Hydration, Table, Theme } from "@/providers";
+import { Hydration, Table, Theme } from '@/providers';
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   return (

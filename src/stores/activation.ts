@@ -1,15 +1,6 @@
-import { create } from "zustand";
-import { gateReasonCopy } from "@/helpers/activation-copy";
-import {
-  evaluatePracticeGate,
-  getActivationState,
-  getProductId,
-  normalizeCode,
-  normalizeProductId,
-  type PracticeGateReason,
-  storeActivation,
-  verifyActivationCode,
-} from "@/services/activation";
+import { create } from 'zustand';
+import { gateReasonCopy } from '@/helpers/activation-copy';
+import { evaluatePracticeGate, getActivationState, getProductId, normalizeCode, normalizeProductId, type PracticeGateReason, storeActivation, verifyActivationCode } from '@/services/activation';
 
 interface ActivationSubmitResult {
   success: boolean;
@@ -28,32 +19,22 @@ interface ActivationState {
   submitCode: (code: string) => Promise<ActivationSubmitResult>;
 }
 
-const BLOCKED: PracticeGateReason = "inactive";
+const BLOCKED: PracticeGateReason = 'inactive';
 
 export const useActivationStore = create<ActivationState>((set, get) => ({
   isActivated: false,
   reason: BLOCKED,
   isLoading: true,
-  productId: "",
+  productId: '',
 
-  // The store only caches the gate. The local activation_state row is the
-  // source of truth, and evaluatePracticeGate() is the only policy.
   checkActivation: async () => {
     set({ isLoading: true });
     try {
-      const [gate, productId] = await Promise.all([
-        evaluatePracticeGate(),
-        getProductId(),
-      ]);
-      set({
-        isActivated: gate.allowed,
-        reason: gate.reason,
-        isLoading: false,
-        productId,
-      });
+      const [gate, productId] = await Promise.all([evaluatePracticeGate(), getProductId()]);
+      set({ isActivated: gate.allowed, reason: gate.reason, isLoading: false, productId });
       return gate.allowed;
     } catch {
-      set({ isActivated: false, reason: "error", isLoading: false });
+      set({ isActivated: false, reason: 'error', isLoading: false });
       return false;
     }
   },
@@ -64,58 +45,28 @@ export const useActivationStore = create<ActivationState>((set, get) => ({
     set({ productId });
     if (!productId) {
       set({ isActivated: false, reason: BLOCKED });
-      return {
-        success: false,
-        errorMessage: "Activation failed. Please try again.",
-      };
+      return { success: false, errorMessage: 'Activation failed. Please try again.' };
     }
 
     const result = await verifyActivationCode(normalizeCode(code));
     if (!result.valid) {
       set({ isActivated: false, reason: BLOCKED });
-      return {
-        success: false,
-        requiresReactivation: result.requiresReactivation,
-        reason: result.reason,
-        networkError: result.networkError,
-        errorMessage: result.errorMessage,
-      };
+      return { success: false, requiresReactivation: result.requiresReactivation, reason: result.reason, networkError: result.networkError, errorMessage: result.errorMessage };
     }
 
-    const stored = await storeActivation(
-      productId,
-      normalizeCode(code),
-      result.expiresAt,
-    );
+    const stored = await storeActivation(productId, normalizeCode(code), result.expiresAt);
     if (!stored) {
-      set({ isActivated: false, reason: "error" });
-      return {
-        success: false,
-        errorMessage: "Couldn't save your activation. Please try again.",
-      };
+      set({ isActivated: false, reason: 'error' });
+      return { success: false, errorMessage: "Couldn't save your activation. Please try again." };
     }
 
-    // Re-read through the same single gate, never a second policy.
     const gate = await evaluatePracticeGate();
     set({ isActivated: gate.allowed, reason: gate.reason, productId });
-    return gate.allowed
-      ? { success: true }
-      : {
-          success: false,
-          reason: gate.reason,
-          errorMessage:
-            gateReasonCopy(gate.reason) ??
-            "Activation failed. Please try again.",
-        };
-  },
+    return gate.allowed ? { success: true } : { success: false, reason: gate.reason, errorMessage: gateReasonCopy(gate.reason) ?? 'Activation failed. Please try again.' };
+  }
 }));
 
-/** The one practice-gate selector; components must not read state directly. */
-export function usePracticeGate(): {
-  allowed: boolean;
-  reason: PracticeGateReason;
-  isLoading: boolean;
-} {
+export function usePracticeGate(): { allowed: boolean; reason: PracticeGateReason; isLoading: boolean } {
   const isActivated = useActivationStore((s) => s.isActivated);
   const reason = useActivationStore((s) => s.reason);
   const isLoading = useActivationStore((s) => s.isLoading);

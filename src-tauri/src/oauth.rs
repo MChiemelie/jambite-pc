@@ -1,15 +1,15 @@
-//! Temporary loopback OAuth receiver for Google sign-in (RFC 8252 / 7636).
-//!
-//! The app runs a short-lived HTTP server on `127.0.0.1:<ephemeral port>` and
-//! completes the browser side of Google's authorization-code flow itself. The
-//! token exchange uses PKCE and **no client secret** (Google desktop clients
-//! are public clients). The resulting id token is handed to the TypeScript
-//! layer, which mints the Better Auth session with `signIn.social({ idToken })`.
-//!
-//! Hardening: loopback-only bind, strict `Host` validation (DNS-rebinding
-//! defence), constant-time `state` comparison, exactly one callback per flow,
-//! per-flow ids so concurrent flows are isolated, no tokens/code in the
-//! callback HTML, and a 120 s listener lifetime.
+
+
+
+
+
+
+
+
+
+
+
+
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -32,10 +32,10 @@ const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 const SCOPES: &str = "openid email profile";
 const ACCEPT_TIMEOUT: Duration = Duration::from_millis(50);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-// 120 s, down from 3 minutes: authorization codes and PKCE verifiers are
-// short-lived, and RFC 8252 §7.3 requires the loopback listener to exist only
-// for the duration of the flow. A bounded lifetime stops a forgotten flow from
-// holding a local port open (and gives an attacker a much smaller window).
+
+
+
+
 const FLOW_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub const STATUS_PENDING: &str = "pending";
@@ -51,7 +51,7 @@ pub struct OAuthTokens {
     pub access_token: String,
 }
 
-/// Wire shape of `google_oauth_outcome({flowId}) -> {status, tokens?, error?}`.
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GoogleOAuthOutcome {
@@ -80,7 +80,7 @@ impl GoogleOAuthOutcome {
     }
 }
 
-/// Wire shape of `start_google_oauth(...) -> {flowId, port, url}`.
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartOAuthResult {
@@ -98,7 +98,7 @@ struct FlowConfig {
     port: u16,
 }
 
-/// Handle to one running loopback flow.
+
 pub struct OAuthFlowHandle {
     shutdown: Arc<AtomicBool>,
     outcome: Arc<Mutex<Option<GoogleOAuthOutcome>>>,
@@ -127,8 +127,8 @@ impl OAuthFlowHandle {
     }
 }
 
-/// Per-flow registry. Every command addresses a single `flowId`; no command
-/// can stop or consume another flow's outcome.
+
+
 #[derive(Default)]
 pub struct OAuthFlowRegistry {
     flows: Mutex<HashMap<String, OAuthFlowHandle>>,
@@ -138,8 +138,8 @@ pub struct OAuthFlowRegistry {
 impl OAuthFlowRegistry {
     fn try_insert(&self, id: String, handle: OAuthFlowHandle) -> Result<(), String> {
         let mut flows = self.flows.lock().map_err(|_| "oauth lock poisoned")?;
-        // Flow ids are random; a collision means we would overwrite a live
-        // flow, so reject rather than letting one flow stop another.
+        
+        
         if flows.contains_key(&id) {
             return Err("OAuth flow id collision".to_string());
         }
@@ -153,8 +153,8 @@ impl OAuthFlowRegistry {
     fn resolve(&self, flow_id: Option<&str>) -> Result<String, String> {
         match flow_id {
             Some(id) => Ok(id.to_string()),
-            // Legacy callers that do not pass a flow id get the most recent
-            // flow; this never touches any other flow.
+            
+            
             None => self
                 .last_flow_id
                 .lock()
@@ -172,7 +172,7 @@ impl OAuthFlowRegistry {
             Some(value) => value,
             None => GoogleOAuthOutcome::pending(),
         };
-        // A finished flow is removed so its outcome cannot be consumed twice.
+        
         if value.status != STATUS_PENDING {
             flows.remove(&id);
         }
@@ -188,8 +188,8 @@ impl OAuthFlowRegistry {
         Ok(())
     }
 
-    /// Only the canonical Google authorization endpoint or an exact URL this
-    /// app generated for a live flow may be opened in the system browser.
+    
+    
     pub fn is_allowed_open_url(&self, raw: &str) -> bool {
         if raw.is_empty()
             || raw
@@ -267,15 +267,15 @@ fn query_params(query: &str) -> HashMap<String, String> {
     params
 }
 
-/// Constant-time state comparison. Both sides are hashed first so the
-/// comparison itself is over a fixed 32 bytes and leaks no length information.
+
+
 pub fn state_matches(actual: &str, expected: &str) -> bool {
     let a = Sha256::digest(actual.as_bytes());
     let b = Sha256::digest(expected.as_bytes());
     bool::from(a.ct_eq(&b))
 }
 
-/// Strict check against the exact `127.0.0.1:<port>` value we bound.
+
 pub fn host_header_matches(host: &str, port: u16) -> bool {
     host.trim() == format!("{CALLBACK_HOST}:{port}")
 }
@@ -290,9 +290,13 @@ fn html_response(stream: &mut TcpStream, status_line: &str, body: &str) {
     let _ = stream.flush();
 }
 
-// Deliberately static: no code, token, state or referrer-bearing content.
+
 const SUCCESS_PAGE: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Signed in</title></head><body style=\"font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0b0b0b;color:#fff\"><div style=\"text-align:center\"><h1>You&#39;re signed in</h1><p>You can close this tab and return to Jambite.</p></div></body></html>";
 const ERROR_PAGE: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Sign-in failed</title></head><body style=\"font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0b0b0b;color:#fff\"><div style=\"text-align:center\"><h1>Sign-in failed</h1><p>You can close this tab and try again in Jambite.</p></div></body></html>";
+
+fn desktop_client_secret() -> Option<&'static str> {
+    option_env!("GOOGLE_DESKTOP_CLIENT_SECRET").filter(|value| !value.is_empty())
+}
 
 async fn exchange_code(
     client_id: &str,
@@ -305,14 +309,17 @@ async fn exchange_code(
         .build()
         .map_err(|_| ())?;
 
-    // Public desktop client: client_id + PKCE verifier, never client_secret.
-    let body = [
+    
+    let mut body: Vec<(&str, &str)> = vec![
         ("grant_type", "authorization_code"),
         ("code", code),
         ("redirect_uri", redirect_uri),
         ("client_id", client_id),
         ("code_verifier", code_verifier),
     ];
+    if let Some(secret) = desktop_client_secret() {
+        body.push(("client_secret", secret));
+    }
 
     let response = client
         .post(TOKEN_ENDPOINT)
@@ -324,7 +331,7 @@ async fn exchange_code(
     let raw = response.text().await.map_err(|_| ())?;
     let parsed: TokenResponse = serde_json::from_str(&raw).map_err(|_| ())?;
     if !status.is_success() {
-        // `parsed` may echo request data; never log or surface it.
+        
         let _ = (parsed.error, parsed.error_description);
         return Err(());
     }
@@ -335,7 +342,7 @@ async fn exchange_code(
     })
 }
 
-/// Returns `true` when this connection consumed the one-shot callback.
+
 fn handle_connection(
     mut stream: TcpStream,
     config: &FlowConfig,
@@ -375,7 +382,7 @@ fn handle_connection(
     }
 
     if !host_header_matches(&host, config.port) {
-        // DNS rebinding / wrong-port probe: reject without consuming the flow.
+        
         html_response(&mut stream, "400 Bad Request", ERROR_PAGE);
         return false;
     }
@@ -452,7 +459,7 @@ fn run_flow(
         }
         match listener.accept() {
             Ok((stream, _)) => {
-                // Exactly one callback per flow; then this listener is dropped.
+                
                 if handle_connection(stream, &config, &outcome) {
                     break;
                 }
@@ -471,11 +478,11 @@ fn random_token(bytes: usize) -> Result<String, String> {
     Ok(URL_SAFE_NO_PAD.encode(buffer))
 }
 
-/// Starts the loopback receiver. `redirect_uri` is accepted for API
-/// compatibility but the listener is always an ephemeral loopback port chosen
-/// by this process (RFC 8252 §6.2); caller-supplied listen addresses would be
-/// an SSRF/DNS-rebinding footgun. PKCE and state are generated here when the
-/// caller does not supply them, so the returned `url` is the exact URL to open.
+
+
+
+
+
 #[tauri::command]
 pub async fn start_google_oauth(
     state: State<'_, crate::AppState>,
@@ -488,7 +495,7 @@ pub async fn start_google_oauth(
     if client_id.trim().is_empty() {
         return Err("A Google client id is required".to_string());
     }
-    let _ = redirect_uri; // loopback URI is always derived from the bound port
+    let _ = redirect_uri; 
 
     let listener = TcpListener::bind((CALLBACK_HOST, 0))
         .map_err(|_| "Failed to bind loopback server".to_string())?;
@@ -552,8 +559,8 @@ pub async fn start_google_oauth(
     Ok(StartOAuthResult { flow_id, port, url })
 }
 
-/// `google_oauth_outcome({flowId}) -> {status, tokens?, error?}`.
-/// `flowId` is optional only for legacy callers; new callers must pass it.
+
+
 #[tauri::command]
 pub fn google_oauth_outcome(
     state: State<'_, crate::AppState>,
@@ -562,7 +569,7 @@ pub fn google_oauth_outcome(
     state.oauth.outcome(flow_id.as_deref())
 }
 
-/// Stops only the addressed flow (legacy alias of `cancel_google_oauth`).
+
 #[tauri::command]
 pub fn stop_google_oauth(
     state: State<'_, crate::AppState>,
@@ -571,8 +578,8 @@ pub fn stop_google_oauth(
     state.oauth.cancel(flow_id.as_deref())
 }
 
-/// `cancel_google_oauth({flowId})` stops only that flow's loopback server and
-/// records a typed `cancelled` outcome for it; other flows are untouched.
+
+
 #[tauri::command]
 pub fn cancel_google_oauth(
     state: State<'_, crate::AppState>,
@@ -635,7 +642,7 @@ mod tests {
 
         assert_eq!(registry.outcome(Some("a")).unwrap().status, STATUS_CANCELLED);
         assert_eq!(registry.outcome(Some("b")).unwrap().status, STATUS_PENDING);
-        // Consumed flow is gone; a second read cannot steal the outcome.
+        
         assert!(registry.outcome(Some("a")).is_err());
         assert!(registry.outcome(Some("missing")).is_err());
     }

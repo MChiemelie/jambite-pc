@@ -1,51 +1,23 @@
-import { invoke } from "@tauri-apps/api/core";
-import Database from "@tauri-apps/plugin-sql";
-
-const DB_NAME = "jambite.db";
-
-/** Bump when the canonical local schema below changes. */
+import { invoke } from '@tauri-apps/api/core';
+import Database from '@tauri-apps/plugin-sql';
+const DB_NAME = 'jambite.db';
 export const DATABASE_VERSION = 1;
-
-/** Minimal surface shared by plugin-sql and the real SQLite used in tests. */
 export interface SQLDatabase {
   execute(query: string, bindValues?: readonly unknown[]): Promise<unknown>;
   select<T>(query: string, bindValues?: readonly unknown[]): Promise<T>;
   close?(): Promise<boolean>;
 }
-
 export interface MigrationHooks {
   backup(): Promise<void>;
   restore(): Promise<void>;
 }
-
-/**
- * One statement in a Rust-managed transaction. `sql` keeps `$1..$n` placeholders
- * and `params` is the matching positional array; the Rust command binds them.
- */
 export interface TransactionStatement {
   sql: string;
   params?: readonly unknown[];
 }
-
-/**
- * Run an ordered batch on ONE Rust-owned SQLite transaction. Rust opens the
- * connection, BEGIN/COMMITs and ROLLBACKs on failure, so callers must never
- * wrap this in their own BEGIN/COMMIT (and must not change `journal_mode`
- * inside it).
- */
-export async function executeTransaction(
-  statements: readonly TransactionStatement[],
-): Promise<void> {
-  await invoke("execute_transaction", {
-    statements: statements.map(({ sql, params = [] }) => ({
-      sql,
-      params: [...params],
-    })),
-  });
+export async function executeTransaction(statements: readonly TransactionStatement[]): Promise<void> {
+  await invoke('execute_transaction', { statements: statements.map(({ sql, params = [] }) => ({ sql, params: [...params] })) });
 }
-
-// ── Canonical schema (mirrors mobile's libraries/database.ts verbatim) ────
-// `secure_store` is deliberately absent: Rust owns that PC-only table.
 const CREATE_ACTIVATION_STATE = `CREATE TABLE IF NOT EXISTS activation_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   productId TEXT NOT NULL,
@@ -57,7 +29,6 @@ const CREATE_ACTIVATION_STATE = `CREATE TABLE IF NOT EXISTS activation_state (
   majorVersion INTEGER,
   isActivated INTEGER DEFAULT 0
 )`;
-
 const CREATE_USERS = `CREATE TABLE IF NOT EXISTS users (
   userId TEXT PRIMARY KEY NOT NULL,
   email TEXT,
@@ -75,7 +46,6 @@ const CREATE_USERS = `CREATE TABLE IF NOT EXISTS users (
   lastUpdated TEXT,
   data TEXT
 )`;
-
 const CREATE_PRACTICES = `CREATE TABLE IF NOT EXISTS practices (
   id TEXT PRIMARY KEY NOT NULL,
   userId TEXT NOT NULL,
@@ -90,7 +60,6 @@ const CREATE_PRACTICES = `CREATE TABLE IF NOT EXISTS practices (
   synced INTEGER DEFAULT 0,
   createdAt TEXT NOT NULL
 )`;
-
 const CREATE_PERFORMANCES = `CREATE TABLE IF NOT EXISTS performances (
   id TEXT PRIMARY KEY NOT NULL,
   userId TEXT NOT NULL,
@@ -103,106 +72,45 @@ const CREATE_PERFORMANCES = `CREATE TABLE IF NOT EXISTS performances (
   synced INTEGER DEFAULT 0,
   createdAt TEXT NOT NULL
 )`;
-
 const CREATE_INDEXES = [
-  "CREATE INDEX IF NOT EXISTS idx_practices_user_created ON practices(userId, createdAt DESC)",
-  "CREATE INDEX IF NOT EXISTS idx_performances_user_created ON performances(userId, createdAt DESC)",
-  "CREATE INDEX IF NOT EXISTS idx_practices_synced ON practices(userId, synced)",
-  "CREATE INDEX IF NOT EXISTS idx_performances_synced ON performances(userId, synced)",
+  'CREATE INDEX IF NOT EXISTS idx_practices_user_created ON practices(userId, createdAt DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_performances_user_created ON performances(userId, createdAt DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_practices_synced ON practices(userId, synced)',
+  'CREATE INDEX IF NOT EXISTS idx_performances_synced ON performances(userId, synced)'
 ];
-
-/** The single source of truth for the local schema. */
-export const SCHEMA_STATEMENTS = [
-  CREATE_ACTIVATION_STATE,
-  CREATE_USERS,
-  CREATE_PRACTICES,
-  CREATE_PERFORMANCES,
-  ...CREATE_INDEXES,
-];
-
-// Indexes from the old PC schema; names are shared with the new ones.
-const LEGACY_INDEXES = [
-  "idx_practices_user_created",
-  "idx_performances_user_created",
-  "idx_practices_user_synced",
-  "idx_performances_user_synced",
-];
-
-// ── Migration ────────────────────────────────────────────────────────────
-// SQLite cannot ALTER a column's type, nullability or default; those need a
-// table rebuild (https://sqlite.org/lang_altertable.html §7). Every rebuild
-// copies every row, including unsynced ones, inside one transaction.
-
+export const SCHEMA_STATEMENTS = [CREATE_ACTIVATION_STATE, CREATE_USERS, CREATE_PRACTICES, CREATE_PERFORMANCES, ...CREATE_INDEXES];
+const LEGACY_INDEXES = ['idx_practices_user_created', 'idx_performances_user_created', 'idx_practices_user_synced', 'idx_performances_user_synced'];
 async function columnsOf(db: SQLDatabase, table: string): Promise<string[]> {
-  const rows = await db.select<Array<{ name: string }>>(
-    `PRAGMA table_info(${table})`,
-  );
+  const rows = await db.select<Array<{ name: string }>>(`PRAGMA table_info(${table})`);
   return rows.map((row) => row.name);
 }
-
-/** Same rebuild logic as before, but emitted as ordered statements instead of writes. */
-function rebuildTableStatements(
-  columns: string[],
-  table: string,
-  createSql: string,
-  copySql: string,
-  isLegacy: (columns: string[]) => boolean,
-): TransactionStatement[] {
+function rebuildTableStatements(columns: string[], table: string, createSql: string, copySql: string, isLegacy: (columns: string[]) => boolean): TransactionStatement[] {
   if (columns.length === 0) return [{ sql: createSql }];
   if (!isLegacy(columns)) return [];
-  return [
-    { sql: `ALTER TABLE ${table} RENAME TO ${table}_legacy` },
-    { sql: createSql },
-    { sql: copySql },
-    { sql: `DROP TABLE ${table}_legacy` },
-  ];
+  return [{ sql: `ALTER TABLE ${table} RENAME TO ${table}_legacy` }, { sql: createSql }, { sql: copySql }, { sql: `DROP TABLE ${table}_legacy` }];
 }
-
-const CANONICAL_ACTIVATION_COLUMNS = [
-  "id",
-  "productId",
-  "activationCode",
-  "activatedAt",
-  "expiresAt",
-  "appVersion",
-  "buildNumber",
-  "majorVersion",
-  "isActivated",
-];
-
+const CANONICAL_ACTIVATION_COLUMNS = ['id', 'productId', 'activationCode', 'activatedAt', 'expiresAt', 'appVersion', 'buildNumber', 'majorVersion', 'isActivated'];
 async function setPragmas(db: SQLDatabase): Promise<void> {
-  await db.execute("PRAGMA journal_mode = WAL");
-  await db.execute("PRAGMA foreign_keys = ON");
+  await db.execute('PRAGMA journal_mode = WAL');
+  await db.execute('PRAGMA foreign_keys = ON');
 }
-
-/** Migrate any local DB to the canonical schema. Safe to call repeatedly. */
-export async function migrateDatabase(
-  db: SQLDatabase,
-  hooks: MigrationHooks,
-): Promise<void> {
-  const versionRows = await db.select<Array<{ user_version: number }>>(
-    "PRAGMA user_version",
-  );
+export async function migrateDatabase(db: SQLDatabase, hooks: MigrationHooks): Promise<void> {
+  const versionRows = await db.select<Array<{ user_version: number }>>('PRAGMA user_version');
   const version = versionRows[0]?.user_version ?? 0;
-
   if (version >= DATABASE_VERSION) {
     await setPragmas(db);
     return;
   }
-
-  // Backup before the first write, including the WAL mode change.
   await hooks.backup();
   await setPragmas(db);
-  // Read the schema first: the whole batch is decided before the single write.
-  const userColumns = await columnsOf(db, "users");
-  const practiceColumns = await columnsOf(db, "practices");
-  const performanceColumns = await columnsOf(db, "performances");
-  const activationColumns = await columnsOf(db, "activation_state");
-
+  const userColumns = await columnsOf(db, 'users');
+  const practiceColumns = await columnsOf(db, 'practices');
+  const performanceColumns = await columnsOf(db, 'performances');
+  const activationColumns = await columnsOf(db, 'activation_state');
   const statements: TransactionStatement[] = [
     ...rebuildTableStatements(
       userColumns,
-      "users",
+      'users',
       CREATE_USERS,
       `INSERT INTO users (
         userId, email, fullname, birthday, phone, gender, location, subjects,
@@ -214,11 +122,11 @@ export async function migrateDatabase(
         COALESCE(longestStreak, 0), lastPractice, COALESCE(ai, 0),
         COALESCE(synced, 0), lastUpdated, data
       FROM users_legacy`,
-      (columns) => columns.includes("firstname"),
+      (columns) => columns.includes('firstname')
     ),
     ...rebuildTableStatements(
       practiceColumns,
-      "practices",
+      'practices',
       CREATE_PRACTICES,
       `INSERT INTO practices (
         id, userId, timestamp, duration, totalScore, totalAttempts,
@@ -229,11 +137,11 @@ export async function migrateDatabase(
         COALESCE(totalQuestions, 0), COALESCE(completed, 1), feedback,
         COALESCE(synced, 0), COALESCE(created_at, timestamp)
       FROM practices_legacy`,
-      (columns) => columns.includes("created_at"),
+      (columns) => columns.includes('created_at')
     ),
     ...rebuildTableStatements(
       performanceColumns,
-      "performances",
+      'performances',
       CREATE_PERFORMANCES,
       `INSERT INTO performances (
         id, userId, practiceId, subject, score, correct, attempts,
@@ -244,11 +152,11 @@ export async function migrateDatabase(
         COALESCE(totalQuestions, 0), COALESCE(synced, 0),
         COALESCE(created_at, datetime('now'))
       FROM performances_legacy`,
-      (columns) => columns.includes("created_at"),
+      (columns) => columns.includes('created_at')
     ),
     ...rebuildTableStatements(
       activationColumns,
-      "activation_state",
+      'activation_state',
       CREATE_ACTIVATION_STATE,
       `INSERT INTO activation_state (
         id, productId, activationCode, activatedAt, expiresAt, appVersion,
@@ -257,36 +165,23 @@ export async function migrateDatabase(
         id, productId, activationCode, activatedAt, expiresAt, appVersion,
         buildNumber, majorVersion, COALESCE(isActivated, 0)
       FROM activation_state_legacy`,
-      (columns) =>
-        columns.length !== CANONICAL_ACTIVATION_COLUMNS.length ||
-        columns.some(
-          (name, index) => name !== CANONICAL_ACTIVATION_COLUMNS[index],
-        ),
+      (columns) => columns.length !== CANONICAL_ACTIVATION_COLUMNS.length || columns.some((name, index) => name !== CANONICAL_ACTIVATION_COLUMNS[index])
     ),
-    ...LEGACY_INDEXES.map((index) => ({
-      sql: `DROP INDEX IF EXISTS ${index}`,
-    })),
+    ...LEGACY_INDEXES.map((index) => ({ sql: `DROP INDEX IF EXISTS ${index}` })),
     ...SCHEMA_STATEMENTS.map((sql) => ({ sql })),
-    { sql: `PRAGMA user_version = ${DATABASE_VERSION}` },
+    { sql: `PRAGMA user_version = ${DATABASE_VERSION}` }
   ];
-
   try {
-    // Rust owns BEGIN/COMMIT/ROLLBACK for this entire ordered batch.
     await executeTransaction(statements);
   } catch (error) {
-    // Rollback is handled by Rust; still close the stale handle and restore.
     await db.close?.().catch(() => {});
     await hooks.restore();
     throw error;
   }
 }
-
-// ── Connection owner ─────────────────────────────────────────────────────
-
 class SQLiteDB {
   private db: Database | null = null;
   private initPromise: Promise<Database> | null = null;
-
   public async getDB(): Promise<Database> {
     if (this.db) return this.db;
     if (!this.initPromise) {
@@ -294,27 +189,25 @@ class SQLiteDB {
     }
     return this.initPromise;
   }
-
   private async init(): Promise<Database> {
     try {
       const db = await Database.load(`sqlite:${DB_NAME}`);
       this.db = db;
       await migrateDatabase(db as unknown as SQLDatabase, {
         backup: async () => {
-          await invoke("backup_database");
+          await invoke('backup_database');
         },
         restore: async () => {
-          await invoke("restore_database_backup");
-        },
+          await invoke('restore_database_backup');
+        }
       });
       return db;
     } catch (error) {
-      console.error("Failed to initialize database:", error);
+      console.error('Failed to initialize database:', error);
       this.db = null;
       this.initPromise = null;
       throw error;
     }
   }
 }
-
 export const sqlite = new SQLiteDB();

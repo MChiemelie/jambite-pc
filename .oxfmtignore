@@ -1,0 +1,14 @@
+node_modules
+.agents
+.next
+dist
+build
+public
+src-tauri/target
+src-tauri/gen
+src/components/shadcn
+src/components/data-table
+src/types/data-table.ts
+scripts
+*.svg
+*.out

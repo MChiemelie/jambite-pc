@@ -1,62 +1,44 @@
-import { AvatarBadge, Pill, SurfaceCard } from "@/components/jambite/ui";
+import { DayFlame, StreakFlame } from './streak-flame';
+import { SurfaceCard } from '@/components/jambite/ui';
+import { getGreetingLabel } from '@/helpers/format';
+import { buildWeekWindow, getStreakMotivation, getStreakStatus } from '@/helpers/streak-calc';
 
-function getGreetingLabel() {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  return "Good evening";
-}
+const STATUS_COLORS = { completed: '#22C55E', 'at-risk': '#F59E0B', broken: 'var(--color-danger-text)', none: 'var(--color-muted-2)' } as const;
 
-export default function DashboardGreeting({
-  fullname,
-  practiceCount,
-  currentStreak,
-  unsyncedCount = 0,
-  withCard = true,
-}: {
-  fullname: string;
-  practiceCount: number;
-  currentStreak: number;
-  unsyncedCount?: number;
-  withCard?: boolean;
-}) {
-  const firstName = fullname.split(/\s+/)[0] || "Jambite";
+export default function DashboardGreeting({ fullname, currentStreak, practiceDates }: { fullname: string; currentStreak: number; practiceDates: string[] }) {
+  const firstName = fullname.split(/\s+/)[0] || 'Jambite';
+  const status = getStreakStatus(practiceDates);
+  const motivation = getStreakMotivation(status, currentStreak);
+  const weekDays = buildWeekWindow(practiceDates);
 
-  const inner = (
-    <div className=" flex flex-col gap-2">
-      <div className=" flex items-center justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <h2
-            className="text-2xl font-bold leading-8"
-            style={{ fontFamily: "var(--font-heading)" }}
-          >
-            {getGreetingLabel()}, <br /> {firstName}.
-          </h2>
-          <p
-            className="text-[12px] leading-6"
-            style={{ color: "var(--color-muted-foreground)" }}
-          >
-            Let&apos;s ace today&apos;s practice!
-          </p>
+  return (
+    <SurfaceCard>
+      <div className='flex flex-col gap-4'>
+        <div className='flex flex-col items-center justify-between gap-4'>
+          <div className='flex flex-col gap-1'>
+            <h2 className='text-2xl leading-8 font-bold' style={{ fontFamily: 'var(--font-heading)' }}>
+              {getGreetingLabel()}, {firstName}.
+            </h2>
+            <div className='flex items-center gap-1.5'>
+              <span aria-hidden='true' className='size-3 rounded-full' style={{ backgroundColor: STATUS_COLORS[status] }} />
+              <span className='text-xs' style={{ color: 'var(--color-muted-2)' }}>
+                {motivation}
+              </span>
+            </div>
+          </div>
+          <StreakFlame count={currentStreak} size={72} />
         </div>
-        <AvatarBadge name={fullname || "Jambite User"} size={60} />
+        <div className='flex justify-between border-t border-border pt-4'>
+          {weekDays.map((day) => (
+            <div key={day.key} className='flex flex-col items-center gap-1.5'>
+              <DayFlame day={day.dayLabel} done={day.active} size={36} />
+              <span className='text-center text-xs' style={{ color: 'var(--color-muted-foreground)' }}>
+                {day.weekdayLabel}
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
-      {withCard && (
-        <div className="flex flex-wrap gap-2">
-          <Pill label={`${practiceCount} practices`} selected />
-          <Pill label={`${currentStreak} day streak`} />
-          {unsyncedCount > 0 ? (
-            <Pill label={`${unsyncedCount} unsynced`} variant="danger" />
-          ) : (
-            <Pill label="Synced" variant="success" />
-          )}
-        </div>
-      )}
-    </div>
+    </SurfaceCard>
   );
-
-  if (withCard) {
-    return <SurfaceCard className="w-full">{inner}</SurfaceCard>;
-  }
-  return inner;
 }

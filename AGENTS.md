@@ -56,9 +56,10 @@ Always run **architect → code → review** loops. For errors, use **debug**.
 - **Tauri Dev (Desktop)**: `pnpm tauri dev`
 - **Build (Web assets)**: `pnpm build` (`tsc -b && vite build`)
 - **Build (Desktop app)**: `pnpm tauri build`
-- **Lint**: `pnpm lint` (`biome lint --write .`)
-- **Format**: `pnpm format` (`biome format --write .`)
-- **Check (Lint + Format)**: `pnpm check` (`biome check --write .`)
+- **Lint**: `pnpm lint` (`oxlint`)
+- **Format**: `pnpm format` (`oxfmt --write .`)
+- **Check (Lint + Format check)**: `pnpm check` (`pnpm lint && pnpm fmt:check`)
+- **Oxc aliases (sibling parity)**: `pnpm fmt`, `pnpm fmt:check`, `pnpm fmt:write`, `pnpm lint:fix`, `pnpm oxc:ci`, `pnpm oxc:fix`
 - **Test**: `pnpm test` (`vitest run`, threads pool — the default forks pool times out on Windows)
 - **Test Watch**: `pnpm test:watch` (`vitest`)
 - **Knip (Unused dependencies/exports)**: `pnpm knip`
@@ -71,7 +72,7 @@ Always run **architect → code → review** loops. For errors, use **debug**.
 - **Auth**: Better Auth (email OTP + Google) via `better-auth/react` (JWT + email-OTP client plugins). All Better Auth traffic is routed through the Rust `auth_fetch` proxy, which keeps the signed session cookie jar and presents the backend's trusted origin.
 - **State**: Zustand (persisted) + SWR
 - **Routing**: React Router v7 (HashRouter)
-- **Linting & Formatting**: Biome (`biome.json`)
+- **Linting & Formatting**: Oxc — `oxlint` (`.oxlintrc.json`) + `oxfmt` (`.oxfmtrc.json`, `.oxfmtignore`), matching the sibling apps
 - **Testing**: Vitest + Testing Library + JSDOM
 - **Package Manager**: pnpm
 
@@ -81,9 +82,9 @@ Always run **architect → code → review** loops. For errors, use **debug**.
 - **No direct Neon access**: the PC app never holds a Neon connection string. Own-row reads go through `/api/user/profile`; practice sync goes through `/api/sync/*`.
 - **Sync**: pull (`/api/sync/pull`) then push (`/api/sync/push`) in one run; practices/performances carry a `synced` flag. Pull uses a server-time watermark with a 1s overlap; the in-flight guard queues one trailing run; identity/account-delete events cancel a running sync.
 - **Activation**: gates **CBT practice only** (mobile parity) — the Practice page redirects to `/activate` when this device isn't activated. The local `activation_state` row is the source of truth; `evaluatePracticeGate()` applies mobile's `isActivationRecordActive()` rule. Verification calls `https://jambite.app/api/activate/verify` with a Bearer JWT. Codes are generated on the activate host (`https://activate.jambite.app`), never in this app.
-- **Secrets**: the Better Auth JWT + auth meta live in the Rust `secure_store` table; nothing secret is bundled.
+- **Secrets**: the Better Auth JWT + auth meta live in the Rust `secure_store` table; nothing confidential is bundled. The Google Desktop client secret is a public installed-app credential (Google ships it in desktop apps), compiled into Rust only — never exposed to webview JS.
 - **Auth transport**: the webview origin is not a trusted Better Auth origin and browsers hide `Set-Cookie` from JS, so `authClient` uses a `customFetchImpl` that calls the Rust `auth_fetch` command. Rust holds the cookie jar and sends `Origin: https://jambite.app`.
-- **Google sign-in**: opens the system browser via the Better Auth expo authorization proxy; the `jambite://callback` deep link (Tauri deep-link + single-instance plugins) carries the session cookie back into the Rust jar.
+- **Google sign-in**: RFC 8252 loopback PKCE — the system browser opens Google's authorization endpoint and redirects to `http://127.0.0.1:<random port>`; Rust exchanges the code and TypeScript calls `signIn.social({ idToken })` through the `auth_fetch` cookie jar. No expo proxy, deep-link or single-instance plugin. Google's token endpoint requires the Desktop client's public `client_secret` (from `GOOGLE_DESKTOP_CLIENT_SECRET`, compiled into Rust by `src-tauri/build.rs`); it is not a server secret. The web app's `GOOGLE_DESKTOP_CLIENT_ID` must be the same Desktop client ID. See `tracker.md` Feature 3 and `mds/oauth-security-review-pc-2026-12-02.md`.
 - **Schema ownership**: TypeScript (`src/libraries/sqlite.ts`) is the single source of truth for the local schema and mirrors mobile's `libraries/database.ts` exactly. Rust only touches the PC-only `secure_store` table; the TS schema no longer declares it.
 - **Local schema versioning**: `sqlite.ts` sets `PRAGMA user_version = 1` after a transactional, in-place rebuild of legacy tables. Before the first write it calls the Rust `backup_database` command (`jambite.db.bak` in the app config dir); any failure rolls back and calls `restore_database_backup`. All rows, including unsynced ones, are copied. Legacy PC-only user columns are folded into the `data` JSON; `created_at` becomes `createdAt`.
 - **Local data access**: explicit column lists, no `SELECT *`; batch inserts (`$1..$n`) and `UPDATE … WHERE id IN (…)` with a 900-bind chunk cap; `Map` joins for per-practice performances. Real-SQLite tests use Node's built-in `node:sqlite` (no new dependency).
@@ -100,15 +101,15 @@ Always run **architect → code → review** loops. For errors, use **debug**.
 
 ## API consumers
 
-| Consumer | Endpoint | Auth |
-| --- | --- | --- |
-| PC | `/api/sync/pull`, `/api/sync/push` | Bearer JWT |
-| PC | `/api/user/profile`, `/api/user/update` | Bearer JWT |
-| PC | `/api/leaderboard` | public |
-| PC | `/api/ai` | Bearer JWT + `X-Device-Product-Id` |
-| PC | `/api/account/delete` | Bearer JWT |
-| PC | `/api/activate/verify` | Bearer JWT |
-| PC | `https://activate.jambite.app` | portal link only (no API calls) |
+| Consumer | Endpoint                                | Auth                               |
+| -------- | --------------------------------------- | ---------------------------------- |
+| PC       | `/api/sync/pull`, `/api/sync/push`      | Bearer JWT                         |
+| PC       | `/api/user/profile`, `/api/user/update` | Bearer JWT                         |
+| PC       | `/api/leaderboard`                      | public                             |
+| PC       | `/api/ai`                               | Bearer JWT + `X-Device-Product-Id` |
+| PC       | `/api/account/delete`                   | Bearer JWT                         |
+| PC       | `/api/activate/verify`                  | Bearer JWT                         |
+| PC       | `https://activate.jambite.app`          | portal link only (no API calls)    |
 
 Bearer JWTs come from `authClient.token()` (Better Auth JWT plugin) and are verified by the web app against `/api/auth/jwks`.
 
@@ -145,7 +146,7 @@ Self-hosted Better Auth on the Web app. This repo is a **client only** — no `b
 
 - The web app is the only backend. Never add a Neon connection string, Appwrite config, or server secret to this repo.
 - Local schema is owned by the TypeScript layer (`src/libraries/sqlite.ts`). Rust only touches `secure_store`.
-- Remote schema lives in `src/libraries/schema.ts` and mirrors the web app's `database/schema/*` — keep them in sync.
+- Remote schema is owned by the web app; PC keeps no local mirror. Remote payload types live in `src/types/` and all remote data goes through the Web API.
 - Hardware-based device ID via `machineid_rs` for activation.
 - No guest access. Email OTP or Google only.
 - **Activation**: gates CBT practice only, never the whole app. Verify against `jambite.app/api/activate/verify` with the signed-in user's Bearer JWT. This app never generates or lists codes — that lives on the activate host. One code = one device; a major-version bump requires re-activation; activations expire after one year. The stored row is the entitlement; no receipt, clock guard or device check exists.
@@ -162,7 +163,7 @@ src/
   helpers/       → Pure logic (gate, activation-copy, practice, streak, streak-calc, analytics, avatar, auth-error)
   stores/        → Zustand stores (practice, auth, user, activation)
   providers/     → React providers (theme, ai)
-  libraries/     → auth, auth-meta, config, web-api, sqlite, schema, secure-store
+  libraries/     → auth, auth-meta, config, env, web-api, sqlite, secure-store
   types/         → TypeScript definitions
 
 src-tauri/
@@ -224,7 +225,6 @@ New dependencies, auth flow, activation logic, sync logic, schema changes
 - **One NSIS installer per tag.** No MSI. NSIS installs per user (`currentUser`), so no admin rights. `webviewInstallMode` is `downloadBootstrapper` (0 MB; WebView2 ships with Windows 10 1803+ and 11).
 - `src-tauri/tauri.conf.json` owns the version. `package.json` and `src-tauri/Cargo.toml` must match it because `get_app_version()` reads `CARGO_PKG_VERSION`; the release workflow fails unless tag `v<version>` equals all three.
 - CI (PRs and pushes to `main`, `windows-latest`) runs only `pnpm check`, `pnpm knip`, `pnpm test`, `pnpm build`, `cargo check`, `cargo test`. Release (tag push) uses `tauri-apps/tauri-action@v1` with `uploadUpdaterJson: true` and `updaterJsonPreferNsis: true`; it publishes the installer, `.sig` and `latest.json` to GitHub Releases.
-- Public `VITE_*` values are passed from GitHub repository **variables**, not secrets: `VITE_APP_URL`, `VITE_BETTER_AUTH_URL`, `VITE_ACTIVATE_URL`, `VITE_GOOGLE_CLIENT_ID`. Updater signing uses the `TAURI_SIGNING_PRIVATE_KEY*` secrets. The release fails if any is missing or the pubkey placeholder remains.
+- Public `VITE_*` values are passed from GitHub repository **variables**, not secrets: `VITE_APP_URL`, `VITE_BETTER_AUTH_URL`, `VITE_ACTIVATE_URL`, `VITE_GOOGLE_CLIENT_ID`. `src/libraries/env.ts` validates them once at startup; a missing or invalid value stops the app with one error screen. Updater signing uses the `TAURI_SIGNING_PRIVATE_KEY*` secrets. The release fails if any is missing or the pubkey placeholder remains.
 - `services/app-update.ts` uses the official updater `check()` as the only version source — the `/api/version` fetch is removed. `helpers/version.ts` owns the major-version policy: a higher major is a new annual edition (show the annual modal, install nothing); a same-major update shows the small "Install and restart?" prompt. On Windows `downloadAndInstall()` exits the app and runs the installer, so no process plugin is needed.
 - Repo is public `mchiemelie/jambite-pc`; `latest.json` is at `https://github.com/mchiemelie/jambite-pc/releases/latest/download/latest.json`. See `docs/specs/release.md` for WebView2 modes, hosting and code-signing options.
-

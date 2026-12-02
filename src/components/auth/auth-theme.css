@@ -1,41 +1,30 @@
-/*
- * PC auth theme — a deliberate, scoped translation of the mobile auth design.
- * Source of truth: jambite-mobile/constants/colors.ts and components/ui/*.tsx.
- * Every selector is prefixed `auth-` and every colour is read from a token set
- * scoped to `.auth-root`, so nothing outside an auth screen is restyled.
- *
- * Tailwind v4 note: v4 renames shadow-sm/blur-sm/rounded-sm to the *-xs forms
- * and drops bg-opacity-*; this file uses plain scoped CSS instead, so no
- * renamed/removed utility is relied on accidentally.
- */
-
 @font-face {
-  font-family: "OutfitAuth";
-  src: url("/fonts/Outfit-Regular.ttf") format("truetype");
+  font-family: 'OutfitAuth';
+  src: url('/fonts/Outfit-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "OutfitAuth";
-  src: url("/fonts/Outfit-Medium.ttf") format("truetype");
+  font-family: 'OutfitAuth';
+  src: url('/fonts/Outfit-Medium.ttf') format('truetype');
   font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "OutfitAuth";
-  src: url("/fonts/Outfit-SemiBold.ttf") format("truetype");
+  font-family: 'OutfitAuth';
+  src: url('/fonts/Outfit-SemiBold.ttf') format('truetype');
   font-weight: 600;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "OutfitAuth";
-  src: url("/fonts/Outfit-Bold.ttf") format("truetype");
+  font-family: 'OutfitAuth';
+  src: url('/fonts/Outfit-Bold.ttf') format('truetype');
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -58,11 +47,10 @@
   box-sizing: border-box;
   min-height: 100vh;
   width: 100%;
-  padding: 20px;
   overflow-y: auto;
   background: var(--auth-background);
   color: var(--auth-text);
-  font-family: "OutfitAuth", sans-serif;
+  font-family: 'OutfitAuth', sans-serif;
 }
 
 .dark .auth-root {
@@ -86,22 +74,25 @@
   box-sizing: border-box;
 }
 
-.auth-column {
+.auth-row {
   display: flex;
-  flex-direction: column;
   width: 100%;
-  max-width: 420px;
   margin: auto;
-  padding: 12px 0;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
 }
 
 .auth-hero {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
+  width: 50%;
   margin: auto 0;
   padding: 8px 0 4px;
+  flex-direction: row;
+  border-right: 1px solid var(--auth-border);
+  height: 100%;
 }
 
 .auth-hero img {
@@ -120,6 +111,7 @@
   border-radius: 12px;
   background: var(--auth-surface);
   overflow: hidden;
+  width: 80%;
 }
 
 .auth-head {
@@ -192,7 +184,7 @@
   border-radius: 16px;
   background: var(--auth-surface);
   color: var(--auth-text);
-  font-family: "OutfitAuth", sans-serif;
+  font-family: 'OutfitAuth', sans-serif;
   font-size: 15px;
   font-weight: 400;
   line-height: 20px;
@@ -210,10 +202,6 @@
 
 .auth-input:disabled {
   opacity: 0.6;
-}
-
-.auth-input:hover:not(:disabled) {
-  border-color: var(--auth-muted);
 }
 
 .auth-input:focus,
@@ -253,7 +241,7 @@
   border: 0;
   background: transparent;
   color: var(--auth-tint-text);
-  font-family: "OutfitAuth", sans-serif;
+  font-family: 'OutfitAuth', sans-serif;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -285,7 +273,7 @@
   border: 0;
   background: transparent;
   color: var(--auth-muted-2);
-  font-family: "OutfitAuth", sans-serif;
+  font-family: 'OutfitAuth', sans-serif;
   font-size: 14px;
   font-weight: 400;
   text-align: center;
@@ -319,7 +307,7 @@
   border-radius: 12px;
   background: transparent;
   color: var(--auth-text);
-  font-family: "OutfitAuth", sans-serif;
+  font-family: 'OutfitAuth', sans-serif;
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
@@ -381,7 +369,7 @@
   border-radius: 16px;
   background: var(--auth-surface);
   color: var(--auth-text);
-  font-family: "OutfitAuth", sans-serif;
+  font-family: 'OutfitAuth', sans-serif;
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
@@ -399,11 +387,6 @@
   opacity: 0.6;
   cursor: default;
 }
-
-.auth-google-btn:hover:not(:disabled) {
-  border-color: var(--auth-muted);
-}
-
 .auth-footer {
   display: flex;
   align-items: center;
@@ -420,7 +403,6 @@
   font-weight: 600;
 }
 
-/* A8: mobile's fixed float, rendered on auth screens only. Not draggable. */
 .auth-whatsapp {
   position: fixed;
   right: 20px;
@@ -459,7 +441,7 @@
   min-height: 100vh;
   background: var(--auth-background);
   color: var(--auth-text);
-  font-family: "OutfitAuth", sans-serif;
+  font-family: 'OutfitAuth', sans-serif;
 }
 
 .auth-splash img {

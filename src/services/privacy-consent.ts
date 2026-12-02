@@ -1,14 +1,7 @@
-const CONSENT_KEY = "jambite_privacy_consent";
+const CONSENT_KEY = 'jambite_privacy_consent';
 const CONSENT_VERSION = 1;
 
-type ConsentData = {
-  version: number;
-  acceptedAt: string;
-  analytics: boolean;
-  personalData: boolean;
-  deviceId: boolean;
-  aiProcessing: boolean;
-};
+type ConsentData = { version: number; acceptedAt: string; analytics: boolean; personalData: boolean; deviceId: boolean; aiProcessing: boolean };
 
 export function hasGivenConsent(): boolean {
   try {
@@ -21,13 +14,7 @@ export function hasGivenConsent(): boolean {
   }
 }
 
-export function saveConsent(
-  consent: Omit<ConsentData, "version" | "acceptedAt">,
-): void {
-  const data: ConsentData = {
-    version: CONSENT_VERSION,
-    acceptedAt: new Date().toISOString(),
-    ...consent,
-  };
+export function saveConsent(consent: Omit<ConsentData, 'version' | 'acceptedAt'>): void {
+  const data: ConsentData = { version: CONSENT_VERSION, acceptedAt: new Date().toISOString(), ...consent };
   localStorage.setItem(CONSENT_KEY, JSON.stringify(data));
 }

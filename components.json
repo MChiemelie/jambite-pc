@@ -3,21 +3,9 @@
   "style": "base-mira",
   "rsc": false,
   "tsx": true,
-  "tailwind": {
-    "config": "",
-    "css": "src/App.css",
-    "baseColor": "neutral",
-    "cssVariables": true,
-    "prefix": ""
-  },
+  "tailwind": { "config": "", "css": "src/App.css", "baseColor": "neutral", "cssVariables": true, "prefix": "" },
   "iconLibrary": "lucide",
-  "aliases": {
-    "components": "@/components",
-    "utils": "@/libraries/utils",
-    "ui": "@/components/shadcn",
-    "lib": "@/libraries",
-    "hooks": "@/hooks"
-  },
+  "aliases": { "components": "@/components", "utils": "@/libraries/utils", "ui": "@/components/shadcn", "lib": "@/libraries", "hooks": "@/hooks" },
   "menuColor": "default",
   "menuAccent": "subtle",
   "registries": {}

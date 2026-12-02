@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState } from 'react';
 
 const _createParser = (options: any) => ({
   parse: (val: any) => val,
@@ -7,7 +7,7 @@ const _createParser = (options: any) => ({
   withDefault: (val: any) => ({ ...options, defaultValue: val }),
   withOptions: function (_opts: any) {
     return this;
-  },
+  }
 });
 
 export const NuqsAdapter = ({ children }: any) => children;
@@ -20,38 +20,24 @@ const baseParser = {
   },
   withOptions: function (_opts: any) {
     return this;
-  },
+  }
 };
 
-const _parseAsInteger = {
-  ...baseParser,
-  parse: (v: any) => parseInt(v, 10) || 0,
-};
+const _parseAsInteger = { ...baseParser, parse: (v: any) => parseInt(v, 10) || 0 };
 
-const _parseAsString = {
-  ...baseParser,
-  parse: (v: any) => String(v),
-};
+const _parseAsString = { ...baseParser, parse: (v: any) => String(v) };
 
-const _parseAsArrayOf = (_parser: any, _separator = ",") => ({
-  ...baseParser,
-  parse: (_v: any) => [],
-});
-
-type Parser<_T> = any;
-type UseQueryStateOptions<_T> = any;
+const _parseAsArrayOf = (_parser: any, _separator = ',') => ({ ...baseParser, parse: (_v: any) => [] });
 
 function _useQueryState(_key: string, options?: any) {
-  // biome-ignore lint/correctness/useHookAtTopLevel: standalone nuqs mock
   const [state, setState] = useState(options?.defaultValue ?? null);
-  const hook = [state, setState];
-  // @ts-expect-error
+  const hook: any = [state, setState];
+
   hook.withOptions = () => hook;
   return hook;
 }
 
 function _useQueryStates(parsers: any) {
-  // biome-ignore lint/correctness/useHookAtTopLevel: standalone nuqs mock
   const [state, setState] = useState(() => {
     const initial: any = {};
     for (const key in parsers) {
@@ -59,8 +45,5 @@ function _useQueryStates(parsers: any) {
     }
     return initial;
   });
-  return [
-    state,
-    (updates: any) => setState((prev: any) => ({ ...prev, ...updates })),
-  ];
+  return [state, (updates: any) => setState((prev: any) => ({ ...prev, ...updates }))];
 }

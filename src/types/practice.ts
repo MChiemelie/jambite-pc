@@ -1,5 +1,5 @@
-import type { Question } from "./question";
-import type { User } from "./user";
+import type { Question } from './question';
+import type { User } from './user';
 
 export type PracticeStore = {
   initialCountdown: number;
@@ -17,9 +17,7 @@ export type PracticeStore = {
   totalCorrect: number;
   totalScore: number;
   subjectScores: { [subject: string]: number };
-  resultsFeedback: {
-    [key: number]: { type: string; userAnswer?: string; correctAnswer: string };
-  };
+  resultsFeedback: { [key: number]: { type: string; userAnswer?: string; correctAnswer: string } };
   timeEnd: boolean;
   submitPopup: boolean;
   selectedSubjects: string[];
@@ -43,12 +41,7 @@ export type PracticeActions = {
   setSelectedSubjectsParameters: (p: string[]) => void;
   setSelectedDuration: (n: number) => void;
   setSelectedYear: (y: string | null) => void;
-  setSelection: (selection: {
-    selectedSubjects: string[];
-    selectedSubjectSlugs: string[];
-    selectedYear?: string | null;
-    selectedDuration?: number;
-  }) => void;
+  setSelection: (selection: { selectedSubjects: string[]; selectedSubjectSlugs: string[]; selectedYear?: string | null; selectedDuration?: number }) => void;
   setTotalCorrect: (n: number) => void;
   setDuration: (n: number) => void;
   setTotalScore: (n: number) => void;
@@ -59,34 +52,24 @@ export type PracticeActions = {
   setSubmitted: (f: boolean) => void;
   timeEnded: () => Promise<void>;
   setCountdown: (n: number | ((prev: number) => number)) => void;
-  /** Write the current remaining seconds to persisted storage (event-driven only). */
+
   persistSession: (seconds?: number) => void;
-  /** Rehydrate a persisted, unsubmitted paper without clearing it. */
+
   resumeSavedSession: () => Promise<void>;
-  /** Clear the persisted paper and return every field to its initial value. */
+
   discardSavedSession: () => void;
   setTotalQuestions: (n: number) => void;
-  setResultsFeedback: (fb: PracticeStore["resultsFeedback"]) => void;
+  setResultsFeedback: (fb: PracticeStore['resultsFeedback']) => void;
   setSubmitPopup: (f?: boolean) => void;
-  selectAnswer: (opts: {
-    questionId: number;
-    selectedOption: string;
-    subject: string;
-  }) => void;
-  setAiReview: (opts: {
-    subject: string;
-    questionId: number;
-    review: string;
-  }) => void;
+  selectAnswer: (opts: { questionId: number; selectedOption: string; subject: string }) => void;
+  setAiReview: (opts: { subject: string; questionId: number; review: string }) => void;
   setQuestions: (qs: Record<string, Question[]>) => void;
   reset: () => void;
   setError: (msg: string) => void;
   clearError: () => void;
   setUnattemptedQuestions: (subject: string, questionId: number) => void;
   submitPractice: () => Promise<void>;
-  setPendingReview: (
-    pr: { subject: string; questionId: number } | null,
-  ) => void;
+  setPendingReview: (pr: { subject: string; questionId: number } | null) => void;
   setSelectedSubject: (subject: string) => void;
   setHydrated: (v: boolean) => void;
   setFetchData: (v: boolean) => void;

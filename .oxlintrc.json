@@ -1,0 +1,7 @@
+{
+  "$schema": "https://oxc.rs/oxlint/configuration/schema.json",
+  "env": { "browser": true, "es2024": true, "node": true },
+  "globals": { "React": "readonly" },
+  "rules": { "typescript/no-explicit-any": "off" },
+  "ignorePatterns": ["node_modules", ".agents", ".next", "dist", "build", "public", "src-tauri/target", "src/components/shadcn", "src/components/data-table", "src/types/data-table.ts", "scripts", "**/*.svg", "**/*.out"]
+}

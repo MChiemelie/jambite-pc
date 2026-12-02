@@ -1,8 +1,8 @@
-//! Encrypted access to the `secure_store` SQLite table.
-//!
-//! Every value is sealed with DPAPI before it touches the database and opened
-//! on read. Legacy plaintext rows are migrated transparently on first read.
-//! All failures propagate — there is deliberately no plaintext fallback.
+
+
+
+
+
 
 use crate::secure_crypto;
 use sqlx::sqlite::SqlitePool;
@@ -42,14 +42,14 @@ pub async fn get(pool: &SqlitePool, key: &str) -> Result<Option<String>, String>
     };
 
     if let Some(encoded) = stored.strip_prefix(secure_crypto::ENVELOPE_PREFIX) {
-        // Encrypted value: decryption failure is fatal, never treated as
-        // plaintext (fail closed).
+        
+        
         return secure_crypto::open(encoded).map(Some);
     }
 
-    // Legacy plaintext row: return it, then rewrite it encrypted. If the
-    // rewrite fails we return an error instead of silently leaving a secret
-    // exposed at rest.
+    
+    
+    
     set(pool, key, &stored).await?;
     Ok(Some(stored))
 }
@@ -63,7 +63,7 @@ pub async fn delete(pool: &SqlitePool, key: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Serializes the cookie jar as JSON and stores it encrypted.
+
 pub async fn save_cookie_jar(
     pool: &SqlitePool,
     cookies: &HashMap<String, String>,
@@ -73,7 +73,7 @@ pub async fn save_cookie_jar(
     set(pool, COOKIE_JAR_KEY, &json).await
 }
 
-/// Loads and decrypts the cookie jar. A missing row means a fresh install.
+
 pub async fn load_cookie_jar(pool: &SqlitePool) -> Result<HashMap<String, String>, String> {
     match get(pool, COOKIE_JAR_KEY).await? {
         None => Ok(HashMap::new()),

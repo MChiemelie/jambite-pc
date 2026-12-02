@@ -1,75 +1,45 @@
-import { savePracticeBundle } from "@/services/practice";
-import { syncData } from "@/services/sync";
-import type { PracticeActions, PracticeStore, Question } from "@/types";
+import { savePracticeBundle } from '@/services/practice';
+import { syncData } from '@/services/sync';
 
-export function selectAnswer(
-  s: PracticeStore,
-  questionId: number,
-  selectedOption: string,
-  subject: string,
-) {
+import type { PracticeActions, PracticeStore, Question } from '@/types';
+export function selectAnswer(s: PracticeStore, questionId: number, selectedOption: string, subject: string) {
   const attempted = { ...s.attemptedQuestions };
   const numberAtt = { ...s.numberAttempted };
   let total = s.totalNumberAttempted;
-
   if (!s.questions[subject]?.some((q) => q.id === questionId)) {
     console.error(`Question ID ${questionId} not in subject ${subject}`);
     return null;
   }
-
   if (!attempted[questionId]) {
     attempted[questionId] = true;
     total += 1;
     numberAtt[subject] = (numberAtt[subject] || 0) + 1;
   }
-
-  return {
-    selectedAnswers: { ...s.selectedAnswers, [questionId]: selectedOption },
-    attemptedQuestions: attempted,
-    numberAttempted: numberAtt,
-    totalNumberAttempted: total,
-  };
+  return { selectedAnswers: { ...s.selectedAnswers, [questionId]: selectedOption }, attemptedQuestions: attempted, numberAttempted: numberAtt, totalNumberAttempted: total };
 }
-
-export function setQuestions(
-  s: PracticeStore,
-  payload: PracticeStore["questions"],
-) {
+export function setQuestions(s: PracticeStore, payload: PracticeStore['questions']) {
   const merged = { ...s.questions, ...payload };
   const ids = Object.values(merged)
     .flat()
     .map((q) => q.id);
-  if (new Set(ids).size !== ids.length) console.warn("Duplicate Question IDs");
-
+  if (new Set(ids).size !== ids.length) console.warn('Duplicate Question IDs');
   const unattempt = { ...s.unattemptedQuestions };
   Object.entries(payload).forEach(([subject, qs]) => {
     if (!unattempt[subject]) unattempt[subject] = qs.map((q) => q.id);
   });
-
   return { questions: merged, unattemptedQuestions: unattempt };
 }
-
-const generateFeedbackMessage = (ua: string, ca: string) => ({
-  type: ua === ca ? "correct" : ua ? "incorrect" : "unattempted",
-  userAnswer: ua.toUpperCase(),
-  correctAnswer: ca.toUpperCase(),
-});
-
-export const calculateScores = (
-  subjects: string[],
-  questions: Record<string, Question[]>,
-  selectedAnswers: Record<number, string>,
-) => {
+const generateFeedbackMessage = (ua: string, ca: string) => ({ type: ua === ca ? 'correct' : ua ? 'incorrect' : 'unattempted', userAnswer: ua.toUpperCase(), correctAnswer: ca.toUpperCase() });
+export const calculateScores = (subjects: string[], questions: Record<string, Question[]>, selectedAnswers: Record<number, string>) => {
   const feedback: Record<number, any> = {};
   const subjectScores: Record<string, number> = {};
   let totalCorrect = 0,
     totalQuestions = 0;
-
   subjects.forEach((sub) => {
     const qs = questions[sub] || [];
     totalQuestions += qs.length;
     const correctCount = qs.reduce((cnt, q) => {
-      const ua = (selectedAnswers[q.id] || "").toLowerCase();
+      const ua = (selectedAnswers[q.id] || '').toLowerCase();
       const ca = q.answer.toLowerCase();
       feedback[q.id] = generateFeedbackMessage(ua, ca);
       if (ua === ca) {
@@ -80,67 +50,34 @@ export const calculateScores = (
     }, 0);
     subjectScores[sub] = correctCount;
   });
-
   return { feedback, subjectScores, totalCorrect, totalQuestions };
 };
-
-/** Rounded per-subject percentages summed to the PC's /400 score. */
-export const calculateTotalScore = (
-  subjectScores: Record<string, number>,
-  questions: Record<string, Question[]>,
-): number =>
+export const calculateTotalScore = (subjectScores: Record<string, number>, questions: Record<string, Question[]>): number =>
   Object.keys(subjectScores).reduce((acc, subject) => {
     const totalForSubject = questions[subject]?.length || 0;
     if (totalForSubject > 0) {
-      return (
-        acc +
-        Number(((subjectScores[subject] / totalForSubject) * 100).toFixed())
-      );
+      return acc + Number(((subjectScores[subject] / totalForSubject) * 100).toFixed());
     }
     return acc;
   }, 0);
-
-export async function submitPractice(
-  get: () => PracticeStore & { actions: PracticeActions },
-  set: (partial: Partial<PracticeStore>) => void,
-  userOverride?: any,
-) {
+export async function submitPractice(get: () => PracticeStore & { actions: PracticeActions }, set: (partial: Partial<PracticeStore>) => void, userOverride?: any) {
   const s = get();
   if (s.loading || s.submitted) return;
   let user = userOverride || s.user;
-
   if (user && !user.$id && (user.id || user.userId)) {
     user = { ...user, $id: user.id || user.userId };
   }
-
   const { questions, countdown, initialCountdown } = s;
-
   if (!user?.$id) {
-    console.error("User missing", {
-      storeUser: s.user,
-      override: userOverride,
-    });
-    set({ error: "User not logged in." });
+    console.error('User missing', { storeUser: s.user, override: userOverride });
+    set({ error: 'User not logged in.' });
     return;
   }
-
-  const subjects = Array.from(
-    new Set([
-      ...Object.keys(s.questions),
-      ...(Array.isArray(s.selectedSubjects) ? s.selectedSubjects : []),
-      ...(s.selectedSubject ? [s.selectedSubject] : []),
-    ]),
-  );
-
+  const subjects = Array.from(new Set([...Object.keys(s.questions), ...(Array.isArray(s.selectedSubjects) ? s.selectedSubjects : []), ...(s.selectedSubject ? [s.selectedSubject] : [])]));
   set({ loading: true, error: null });
-
-  const { feedback, subjectScores, totalCorrect, totalQuestions } =
-    calculateScores(subjects, s.questions, s.selectedAnswers);
-
+  const { feedback, subjectScores, totalCorrect, totalQuestions } = calculateScores(subjects, s.questions, s.selectedAnswers);
   const totalScore = calculateTotalScore(subjectScores, questions);
-
   const duration = initialCountdown - countdown;
-
   try {
     const timestamp = new Date().toISOString();
     await savePracticeBundle({
@@ -152,64 +89,22 @@ export async function submitPractice(
       totalQuestions,
       totalAttempts: s.totalNumberAttempted,
       user,
-      performances: Object.entries(subjectScores).map(([sub, correct]) => ({
-        subject: sub,
-        correct,
-        attempts: s.numberAttempted[sub] || 0,
-        totalQuestions: s.questions[sub]?.length || 0,
-        score: Math.round(
-          (correct / Math.max(1, s.questions[sub]?.length || 1)) * 100,
-        ),
-      })),
+      performances: Object.entries(subjectScores).map(([sub, correct]) => ({ subject: sub, correct, attempts: s.numberAttempted[sub] || 0, totalQuestions: s.questions[sub]?.length || 0, score: Math.round((correct / Math.max(1, s.questions[sub]?.length || 1)) * 100) }))
     });
-
-    // Local-first: sync the new practice/performances to the web API.
     void syncData().catch(() => {});
-
     s.actions.setResultsFeedback(feedback);
-    set({
-      submitted: true,
-      submitPopup: true,
-      totalCorrect,
-      totalScore,
-      subjectScores,
-      duration,
-      totalQuestions,
-    });
+    set({ submitted: true, submitPopup: true, totalCorrect, totalScore, subjectScores, duration, totalQuestions });
   } catch (err) {
-    console.error("Submission failed", err);
-    set({ error: "Submission failed. Try again." });
+    console.error('Submission failed', err);
+    set({ error: 'Submission failed. Try again.' });
     throw err;
   } finally {
     set({ loading: false });
   }
 }
-
-export function setAIReview(
-  s: PracticeStore,
-  subject: string,
-  questionId: number,
-  review: string,
-) {
-  return {
-    aiReviews: {
-      ...s.aiReviews,
-      [subject]: { ...(s.aiReviews[subject] || {}), [questionId]: review },
-    },
-  };
+export function setAIReview(s: PracticeStore, subject: string, questionId: number, review: string) {
+  return { aiReviews: { ...s.aiReviews, [subject]: { ...s.aiReviews[subject], [questionId]: review } } };
 }
-
-export function setUnattemptedQuestions(
-  s: PracticeStore,
-  subject: string,
-  questionId: number,
-) {
-  return {
-    unattemptedQuestions: {
-      ...s.unattemptedQuestions,
-      [subject]: (s.unattemptedQuestions[subject] || []).filter(
-        (id) => id !== questionId,
-      ),
-    },
-  };
+export function setUnattemptedQuestions(s: PracticeStore, subject: string, questionId: number) {
+  return { unattemptedQuestions: { ...s.unattemptedQuestions, [subject]: (s.unattemptedQuestions[subject] || []).filter((id) => id !== questionId) } };
 }

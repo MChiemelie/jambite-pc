@@ -32,8 +32,8 @@ struct AuthFetchResponse {
 struct AppState {
     pool: Mutex<Option<SqlitePool>>,
     auth_cookies: Mutex<HashMap<String, String>>,
-    /// Set when the encrypted cookie jar could not be loaded at startup. Any
-    /// auth command then fails closed instead of running with an empty jar.
+    
+    
     store_error: Mutex<Option<String>>,
     oauth: OAuthFlowRegistry,
 }
@@ -54,14 +54,14 @@ fn store_error_of(state: &AppState) -> Result<(), String> {
     }
 }
 
-/// Parses an HTTP date (`Expires` attribute) without adding a date crate.
+
 fn parse_http_date(value: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
     let value = value.trim();
     if let Ok(date) = DateTime::parse_from_rfc2822(value) {
         return Some(date.with_timezone(&Utc));
     }
-    // IMF-fixdate with a named UTC zone: "Sun, 06 Nov 1994 08:49:37 GMT".
+    
     let (rest, zone) = value.rsplit_once(' ')?;
     if !matches!(zone, "GMT" | "UTC" | "UT") {
         return None;
@@ -71,9 +71,9 @@ fn parse_http_date(value: &str) -> Option<chrono::DateTime<chrono::Utc>> {
         .map(|date| Utc.from_utc_datetime(&date))
 }
 
-/// Parses one `Set-Cookie` header into the jar. Deletion is recognised from
-/// `Max-Age<=0` (any non-positive value, not just `0`) and from an `Expires`
-/// date that is in the past, not just the Unix epoch string.
+
+
+
 fn parse_set_cookie(header: &str, cookies: &mut HashMap<String, String>) {
     let (pair, attributes) = match header.split_once(';') {
         Some((pair, attributes)) => (pair, attributes),
@@ -115,7 +115,7 @@ fn parse_set_cookie(header: &str, cookies: &mut HashMap<String, String>) {
     }
 }
 
-/// Better Auth origin: default production host with optional runtime override.
+
 fn configured_better_auth_url() -> String {
     std::env::var("JAMBITE_BETTER_AUTH_URL")
         .or_else(|_| std::env::var("VITE_BETTER_AUTH_URL"))
@@ -134,7 +134,7 @@ fn better_auth_base() -> Result<Url, String> {
     Ok(base)
 }
 
-/// Accept only https on the configured host (and no credentials/userinfo).
+
 fn validate_auth_url(raw: &str, base: &Url) -> Result<Url, String> {
     let target = Url::parse(raw).map_err(|_| "Invalid auth request URL".to_string())?;
     if target.scheme() != "https" {
@@ -152,7 +152,7 @@ fn validate_auth_url(raw: &str, base: &Url) -> Result<Url, String> {
     Ok(target)
 }
 
-/// Derives `Origin` from the configured host; never hardcode it.
+
 fn origin_for(base: &Url) -> String {
     let host = base.host_str().unwrap_or("");
     match base.port() {
@@ -161,9 +161,9 @@ fn origin_for(base: &Url) -> String {
     }
 }
 
-/// Hop-by-hop and forbidden headers the webview must not inject into a
-/// proxied request. `Authorization` stays allowed: the Better Auth JWT plugin
-/// may legitimately send it and no cookie/secret is derived from it here.
+
+
+
 fn is_forbidden_request_header(name: &str) -> bool {
     matches!(
         name,
@@ -189,8 +189,8 @@ fn is_forbidden_request_header(name: &str) -> bool {
     )
 }
 
-/// Formats the first 16 ASCII-hex characters of a raw machine ID as
-/// `XXXX-XXXX-XXXX-XXXX` (uppercase). Pure so the contract is testable.
+
+
 fn format_product_id(raw: &str) -> Result<String, String> {
     let bytes = raw.as_bytes();
     if bytes.len() < 16 {
@@ -199,7 +199,7 @@ fn format_product_id(raw: &str) -> Result<String, String> {
     if !bytes[..16].iter().all(|b| b.is_ascii_hexdigit()) {
         return Err("Machine ID must be hexadecimal".to_string());
     }
-    // All 16 leading bytes are ASCII, so byte index 16 is a char boundary.
+    
     let hex = raw[..16].to_uppercase();
     Ok(format!(
         "{}-{}-{}-{}",
@@ -222,7 +222,7 @@ fn get_product_id(app: AppHandle) -> Result<String, String> {
     get_device_id(&app)
 }
 
-/// Returns the current app version info from Cargo.
+
 #[tauri::command]
 fn get_app_version() -> Result<AppVersionInfo, String> {
     let version = env!("CARGO_PKG_VERSION");
@@ -237,8 +237,8 @@ fn get_app_version() -> Result<AppVersionInfo, String> {
     })
 }
 
-/// Proxies a Better Auth request through the desktop app. The cookie jar is
-/// encrypted at rest and reloaded at startup; any store failure is fatal here.
+
+
 #[tauri::command]
 async fn auth_fetch(
     state: State<'_, AppState>,
@@ -319,9 +319,9 @@ async fn auth_fetch(
         parse_set_cookie(&header, &mut cookies);
     }
 
-    // Persist the updated jar before acknowledging the response. A failure
-    // here makes the whole command fail; we never continue with a jar that
-    // exists only in memory.
+    
+    
+    
     let pool = pool_of(&state)?;
     secure_store::save_cookie_jar(&pool, &cookies).await?;
     {
@@ -336,7 +336,7 @@ async fn auth_fetch(
     })
 }
 
-/// Clears the auth cookie jar (sign out / reset) and persists the empty jar.
+
 #[tauri::command]
 async fn clear_auth_cookies(state: State<'_, AppState>) -> Result<(), String> {
     store_error_of(&state)?;
@@ -346,7 +346,7 @@ async fn clear_auth_cookies(state: State<'_, AppState>) -> Result<(), String> {
     };
     let pool = pool_of(&state)?;
     if let Err(error) = secure_store::save_cookie_jar(&pool, &HashMap::new()).await {
-        // Restore in-memory state so memory and disk do not diverge silently.
+        
         let mut guard = state.auth_cookies.lock().map_err(|_| "auth cookie lock")?;
         *guard = previous;
         return Err(error);
@@ -354,7 +354,7 @@ async fn clear_auth_cookies(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
-/// Drops every local table and restarts the app. Used by the reset flow.
+
 #[tauri::command]
 async fn reset_app_data(state: State<'_, AppState>, app: AppHandle) -> Result<(), String> {
     let pool = pool_of(&state)?;
@@ -412,8 +412,8 @@ async fn reset_app_data(state: State<'_, AppState>, app: AppHandle) -> Result<()
     app.restart();
 }
 
-/// Opens a URL in the system default browser. Only Google's authorization
-/// endpoint (or the exact URL generated by a live OAuth flow) is allowed.
+
+
 #[tauri::command]
 fn open_url(state: State<'_, AppState>, url: String) -> Result<(), String> {
     if !state.oauth.is_allowed_open_url(&url) {
@@ -421,11 +421,12 @@ fn open_url(state: State<'_, AppState>, url: String) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        // Quote the allowlisted URL so cmd never treats `&` in the query as a
-        // command separator.
-        let quoted = format!("\"{}\"", url);
+        use std::os::windows::process::CommandExt;
+
+        let command = format!("start \"\" \"{}\"", url);
         std::process::Command::new("cmd")
-            .args(["/C", "start", "\"\"", &quoted])
+            .arg("/C")
+            .raw_arg(&format!("\"{}\"", command))
             .spawn()
             .map(|_| ())
             .map_err(|_| "open_url failed".to_string())
@@ -484,7 +485,7 @@ async fn fetch_rss(url: String) -> Result<String, String> {
     Err(last_err)
 }
 
-/// `secure_store_set({key,value})` — value is DPAPI-sealed before SQLite.
+
 #[tauri::command]
 async fn secure_store_set(
     state: State<'_, AppState>,
@@ -495,7 +496,7 @@ async fn secure_store_set(
     secure_store::set(&pool, &key, &value).await
 }
 
-/// `secure_store_get({key})` — decrypts on read and migrates legacy plaintext.
+
 #[tauri::command]
 async fn secure_store_get(
     state: State<'_, AppState>,
@@ -511,8 +512,8 @@ async fn secure_store_delete(state: State<'_, AppState>, key: String) -> Result<
     secure_store::delete(&pool, &key).await
 }
 
-// Legacy command names kept as aliases so an older webview cannot silently
-// lose its secrets during a staged rollout.
+
+
 #[tauri::command]
 async fn store_secure_secret(
     state: State<'_, AppState>,
@@ -535,7 +536,7 @@ async fn delete_secure_secret(state: State<'_, AppState>, key: String) -> Result
     secure_store_delete(state, key).await
 }
 
-/// Resolve the runtime DB and its backup in the same directory Rust uses at startup.
+
 fn app_db_paths(app: &AppHandle) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     let dir = app
         .path()
@@ -544,7 +545,7 @@ fn app_db_paths(app: &AppHandle) -> Result<(std::path::PathBuf, std::path::PathB
     Ok((dir.join("jambite.db"), dir.join("jambite.db.bak")))
 }
 
-/// Called by the TypeScript migration before it writes anything.
+
 #[tauri::command]
 fn backup_database(app: AppHandle) -> Result<(), String> {
     let (db_path, backup_path) = app_db_paths(&app)?;
@@ -555,7 +556,7 @@ fn backup_database(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Called when a migration fails: close Rust's pool, restore the file, reopen.
+
 #[tauri::command]
 async fn restore_database_backup(
     state: State<'_, AppState>,
@@ -580,8 +581,8 @@ async fn restore_database_backup(
     let options = SqliteConnectOptions::new()
         .filename(&db_path)
         .create_if_missing(true)
-        // Contend politely with the plugin's WAL pool instead of surfacing
-        // SQLITE_BUSY when a transaction overlaps another connection.
+        
+        
         .busy_timeout(std::time::Duration::from_millis(5000));
     let restored = SqlitePool::connect_with(options)
         .await
@@ -593,9 +594,9 @@ async fn restore_database_backup(
     Ok(())
 }
 
-/// Executes an ordered SQL batch atomically on the Rust-owned pool.
-/// App-defined commands need no capability permission; capabilities govern
-/// plugins and core APIs only.
+
+
+
 #[tauri::command]
 async fn execute_transaction(
     state: State<'_, AppState>,
@@ -625,14 +626,14 @@ pub fn run() {
                 let options = SqliteConnectOptions::new()
                     .filename(db_path)
                     .create_if_missing(true)
-                    // The plugin keeps its own WAL pool; wait for locks rather
-                    // than failing with SQLITE_BUSY during a batch.
+                    
+                    
                     .busy_timeout(std::time::Duration::from_millis(5000));
 
                 match SqlitePool::connect_with(options).await {
                     Ok(pool) => {
-                        // The TypeScript layer owns the app schema. Rust only
-                        // needs `secure_store` for device-local secrets.
+                        
+                        
                         let _ = sqlx::query(
                             "CREATE TABLE IF NOT EXISTS secure_store (
                                 key TEXT PRIMARY KEY,
@@ -823,18 +824,18 @@ mod tests {
 
     #[test]
     fn format_product_id_rejects_short_and_non_hex_input() {
-        // One byte short of the required 16.
+        
         assert!(format_product_id("abcdef012345678").is_err());
-        // Exactly 16 bytes, but the last one is not hex.
+        
         assert!(format_product_id("abcdef012345678g").is_err());
         assert!(format_product_id("zzzzzzzzzzzzzzzzzzzz").is_err());
-        // Multi-byte characters must be rejected, not sliced into a panic.
+        
         assert!(format_product_id("éééééééééééééééé").is_err());
     }
 }
 
-/// Golden vectors generated from baseline commit 93999ef: proves the
-/// `format_product_id` refactor produces byte-identical ProductIds.
+
+
 #[cfg(test)]
 mod product_id_golden_tests {
     use super::*;

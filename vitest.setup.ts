@@ -1,10 +1,6 @@
-import "@testing-library/jest-dom";
-import { vi } from "vitest";
+import '@testing-library/jest-dom';
+import { vi } from 'vitest';
 
-vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(),
-}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
-vi.mock("@tauri-apps/plugin-sql", () => ({
-  default: vi.fn(),
-}));
+vi.mock('@tauri-apps/plugin-sql', () => ({ default: vi.fn() }));

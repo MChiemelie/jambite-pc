@@ -1,2 +1,1 @@
-export { cn } from "./cn";
-export { getMostPracticedSubject } from "./tracker";
+export { cn } from './cn';

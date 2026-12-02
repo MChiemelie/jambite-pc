@@ -1,13 +1,13 @@
-//! Generic, all-or-nothing SQL batches for the Rust-owned SQLite pool.
-//!
-//! The TypeScript layer calls the `execute_transaction` Tauri command with an
-//! ordered list of `{ sql, params }` objects. Every statement uses positional
-//! `$1..$n` placeholders (the same binding style `secure_store` uses). The
-//! whole batch runs inside one `pool.begin_with("BEGIN IMMEDIATE")` transaction
-//! on a single pooled connection: any failure returns early and rolls back
-//! everything that came before it. Taking the SQLite write lock up front means
-//! concurrent writers wait (via the pool's `busy_timeout`) instead of failing
-//! partway through the batch with `SQLITE_BUSY`.
+
+
+
+
+
+
+
+
+
+
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -15,7 +15,7 @@ use sqlx::query::Query;
 use sqlx::sqlite::{SqliteArguments, SqlitePool};
 use sqlx::Sqlite;
 
-/// One SQL statement plus its positional parameters.
+
 #[derive(Debug, Deserialize)]
 pub struct SqlStatement {
     pub sql: String,
@@ -23,10 +23,10 @@ pub struct SqlStatement {
     pub params: Vec<Value>,
 }
 
-/// Binds JSON scalars to SQLite using typed sqlx arguments.
-///
-/// Supported: `null`, `bool`, integer, float, string. Arrays and objects are
-/// rejected with a clear error instead of being silently stringified.
+
+
+
+
 fn build_query(statement: &SqlStatement) -> Result<Query<'_, Sqlite, SqliteArguments<'_>>, String> {
     let mut query = sqlx::query(&statement.sql);
 
@@ -34,7 +34,7 @@ fn build_query(statement: &SqlStatement) -> Result<Query<'_, Sqlite, SqliteArgum
         let position = index + 1;
         query = match param {
             Value::Null => query.bind(Option::<i64>::None),
-            // sqlx encodes bool as SQLite INTEGER 0/1.
+            
             Value::Bool(value) => query.bind(*value),
             Value::Number(number) => {
                 if let Some(value) = number.as_i64() {
@@ -67,13 +67,13 @@ fn build_query(statement: &SqlStatement) -> Result<Query<'_, Sqlite, SqliteArgum
     Ok(query)
 }
 
-/// Runs `statements` in order inside a single `BEGIN IMMEDIATE` transaction on
-/// `pool`. The write lock is acquired before the first statement, so the whole
-/// batch waits for any competing writer rather than failing mid-batch.
-///
-/// Commits on success; on any binding or execution failure the transaction is
-/// explicitly rolled back before the error is returned, so no earlier
-/// statement can be observed by another connection.
+
+
+
+
+
+
+
 pub async fn execute_transaction(
     pool: &SqlitePool,
     statements: &[SqlStatement],
@@ -124,9 +124,9 @@ mod tests {
         Builder::new_current_thread().enable_all().build().unwrap()
     }
 
-    /// Creates a brand-new on-disk SQLite database in the system temp dir.
-    /// The pool must be created and used on the SAME tokio runtime, otherwise
-    /// sqlx connections created on a dropped runtime can stall forever.
+    
+    
+    
     fn test_pool(runtime: &tokio::runtime::Runtime) -> (SqlitePool, std::path::PathBuf) {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -184,8 +184,8 @@ mod tests {
             .await
             .unwrap();
 
-            // The payload shape is exactly what the TS stream sends under the
-            // `statements` key of the `execute_transaction` invoke argument.
+            
+            
             let batch = statements(json!([
                 {
                     "sql": "INSERT INTO items (id, label, flag, ratio, note) VALUES ($1, $2, $3, $4, $5)",
@@ -251,10 +251,10 @@ mod tests {
         cleanup(&runtime, pool, path);
     }
 
-    /// Proves the lock is taken at BEGIN, not lazily at the first write: a
-    /// separate connection owns the SQLite write lock while `execute_transaction`
-    /// starts, so the batch must wait for that writer to commit before it can
-    /// acquire `BEGIN IMMEDIATE` and commit its own rows.
+    
+    
+    
+    
     #[test]
     fn begin_immediate_waits_for_competing_writer_then_commits() {
         let runtime = test_runtime();
@@ -266,7 +266,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            // A second, independent connection to the same on-disk file.
+            
             let holder_options = SqliteConnectOptions::new()
                 .filename(&path)
                 .busy_timeout(Duration::from_millis(5000));
@@ -295,8 +295,8 @@ mod tests {
                     .expect("competing writer should release the write lock");
             });
 
-            // Do not start the batch until the other connection actually owns
-            // the lock; a plain sleep here would make the timing fragile.
+            
+            
             timeout(Duration::from_secs(2), async {
                 while !lock_acquired.load(Ordering::Acquire) {
                     tokio::task::yield_now().await;

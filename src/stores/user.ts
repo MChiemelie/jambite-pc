@@ -1,7 +1,8 @@
-import { useCallback } from "react";
-import type { User } from "@/types";
-import { useActivationStore } from "./activation";
-import { useAuthStore } from "./auth";
+import { useCallback } from 'react';
+import { useActivationStore } from './activation';
+import { useAuthStore } from './auth';
+
+import type { User } from '@/types';
 
 interface UserState {
   user: User | null;
@@ -22,17 +23,7 @@ export const useUserStore = (): UserState => {
     await Promise.all([auth.checkSession(), activation.checkActivation()]);
   }, [auth.checkSession, activation.checkActivation]);
 
-  const combinedIsLoading =
-    auth.isLoading || (!auth.user && activation.isLoading);
+  const combinedIsLoading = auth.isLoading || (!auth.user && activation.isLoading);
 
-  return {
-    user: auth.user,
-    isLoading: combinedIsLoading,
-    sessionLost: auth.sessionLost,
-    showLaunchReauthPrompt: auth.showLaunchReauthPrompt,
-    checkSession,
-    loginWithGoogle: auth.loginWithGoogle,
-    logout: auth.logout,
-    dismissLaunchReauthPrompt: auth.dismissLaunchReauthPrompt,
-  };
+  return { user: auth.user, isLoading: combinedIsLoading, sessionLost: auth.sessionLost, showLaunchReauthPrompt: auth.showLaunchReauthPrompt, checkSession, loginWithGoogle: auth.loginWithGoogle, logout: auth.logout, dismissLaunchReauthPrompt: auth.dismissLaunchReauthPrompt };
 };

@@ -1,15 +1,6 @@
-import { getPractices } from "@/services/analytics";
-import { calculateStreaksFromPractices } from "./streak-calc";
+import { calculateStreaksFromPractices } from './streak-calc';
+import { getPractices } from '@/services/analytics';
 
-export {
-  buildWeekWindow,
-  getNextMilestone,
-  getStreakMotivation,
-  getStreakStatus,
-  getStreakTier,
-} from "./streak-calc";
-
-/** Streaks across every local practice (all users on this device). */
 export async function calculateStreaks() {
   const practices = await getPractices();
   return calculateStreaksFromPractices(practices as any);

@@ -1,4 +1,3 @@
-// Replaces the legacy document type ($id, $createdAt, etc.)
 interface NeonUser {
   id: string;
   createdAt?: string;
@@ -16,7 +15,7 @@ export interface User extends NeonUser {
   location?: string | null;
   birthday?: string | null;
   subjects?: string[];
-  gender?: "male" | "female";
+  gender?: 'male' | 'female';
   phone?: string | null;
   userId: string;
   emailVerified?: boolean;

@@ -7,8 +7,7 @@ onlyBuiltDependencies:
   - msw
 
 packages:
-  - "packages/*"
+  - 'packages/*'
 
-pnpm:
-  minimumReleaseAge: 10080
-  trustPolicy: no-downgrade
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade

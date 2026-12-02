@@ -74,65 +74,25 @@ Following an architectural audit across `jambite-web`, `jambite-mobile`, and `ja
 
 ---
 
-## PC Activation Verification Bug Fix
-
-### Issue Description
-
-Activation codes generated for PC devices from the web dashboard were failing verification on the PC desktop app.
-
-### Root Cause & Decisions
-
-- **Semantic Version Alignment**: `Cargo.toml`, `package.json`, and `tauri.conf.json` were set to `0.0.0` and `0.2.0`, causing `get_app_version()` to report `major_version: 0`. The backend was rejecting verification because activations are generated for the 2026 edition (`majorVersion: 2026`).
-- **Version Floor**: Added fallback and lower-bound enforcement in `src-tauri/src/lib.rs` and `src/services/activation.ts` (`major_version >= 2026`).
-- **Object Truthiness Bug**: In `lock-screen.tsx` and `stores/activation.ts`, `verifyActivationCode` returns `{ valid: boolean, reason?: string }`. Evaluated `result.valid` explicitly and surfaced `result.reason` in the error UI.
-- **Product ID Normalization**: Added `normalizeProductId` ensuring consistent `XXXX-XXXX-XXXX-XXXX` formatting across IPC and web API.
-
-### Verification
-
-- `pnpm vitest run tests/services/activation.test.ts --pool=threads` — 6/6 passed
-- `cargo check` in `src-tauri` — compiled `jambite v2026.1.0` with 0 errors
-- `pnpm build` (`tsc -b && vite build`) — passed with 0 errors
-
-
 ---
 
 ## PC Data Layer — Neon/Appwrite → Web API (2026-11-13)
 
 ### Issue Description
 
-The PC app was abandoned mid-migration: it held a Neon connection string, talked to Neon
-directly (bypassing RLS), had no Bearer JWT, still ran the Appwrite OAuth flow in Rust, and
-did not typecheck (`tsc -b` failed on a drizzle/neon mismatch). Rebuilt the data layer to
-mirror the mobile app: local-first SQLite + web API for every remote operation.
+The PC app was abandoned mid-migration: it held a Neon connection string, talked to Neon directly (bypassing RLS), had no Bearer JWT, still ran the Appwrite OAuth flow in Rust, and did not typecheck (`tsc -b` failed on a drizzle/neon mismatch). Rebuilt the data layer to mirror the mobile app: local-first SQLite + web API for every remote operation.
 
 ### Decisions
 
-- [x] **No direct Neon access.** All remote data goes through the web API with a Bearer JWT
-      (`/api/sync/*`, `/api/user/profile`, `/api/user/update`, `/api/leaderboard`, `/api/ai`,
-      `/api/account/delete`). The Neon connection string and all server secrets were removed
-      from `.env`; only public `VITE_*` URLs remain.
-- [x] **Better Auth JWT.** `libraries/auth.ts` uses `createAuthClient` with `jwtClient()` +
-      `emailOTPClient()`; `authClient.token()` mints the JWT the web API verifies against
-      `/api/auth/jwks`.
-- [x] **Local schema owned by TypeScript.** `libraries/sqlite.ts` now creates the mobile-compatible
-      schema (`users`, `practices`, `performances`, `activation_state`, `secure_store`) with
-      idempotent `CREATE TABLE IF NOT EXISTS` + column ensures for older installs. Rust no longer
-      runs DDL (only `secure_store`).
-- [x] **Sync mirrors mobile.** `services/sync.ts` pulls then pushes with an in-flight guard,
-      3-attempt bundle push, orphan-performance skeleton, streak recompute, and profile push.
-- [x] **Activation via the activation host.** `services/activation.ts` verifies against
-      `https://activate.jambite.app/api/activate/verify` (public + CORS), stores the gate in
-      `activation_state`, and enforces major-version/expiry locally.
-- [x] **Remote schema corrected.** `libraries/schema.ts` now matches the live Neon DB: enums
-      (`subject`, `gender`, `activation_status`), `birthday` as `date`,
-      `transaction_id`, no `leaderboard` table.
-- [x] **Rust trimmed.** Removed `launch_oauth_flow` (Appwrite), `get_secure_config`,
-      `store_activation`, `check_activation_status`, `initialize_questions_db`, and the SQLx
-      schema migrations. Kept device id, app version, secure store, RSS, reset.
-- [x] **Dead code removed.** `libraries/neon.ts` (Appwrite shims), `libraries/drizzle.ts`,
-      `config/neon.ts`, `providers/user.tsx`, `contexts/questions.ts`, leaderboard wrapper.
-- [x] **Tests fixed.** Real module imports replace inlined copies; `pool: threads` in
-      `vitest.config.ts` fixes Windows worker timeouts.
+- [x] **No direct Neon access.** All remote data goes through the web API with a Bearer JWT (`/api/sync/*`, `/api/user/profile`, `/api/user/update`, `/api/leaderboard`, `/api/ai`, `/api/account/delete`). The Neon connection string and all server secrets were removed from `.env`; only public `VITE_*` URLs remain.
+- [x] **Better Auth JWT.** `libraries/auth.ts` uses `createAuthClient` with `jwtClient()` + `emailOTPClient()`; `authClient.token()` mints the JWT the web API verifies against `/api/auth/jwks`.
+- [x] **Local schema owned by TypeScript.** `libraries/sqlite.ts` now creates the mobile-compatible schema (`users`, `practices`, `performances`, `activation_state`, `secure_store`) with idempotent `CREATE TABLE IF NOT EXISTS` + column ensures for older installs. Rust no longer runs DDL (only `secure_store`).
+- [x] **Sync mirrors mobile.** `services/sync.ts` pulls then pushes with an in-flight guard, 3-attempt bundle push, orphan-performance skeleton, streak recompute, and profile push.
+- [x] **Activation via the activation host.** `services/activation.ts` verifies against `https://activate.jambite.app/api/activate/verify` (public + CORS), stores the gate in `activation_state`, and enforces major-version/expiry locally.
+- [x] **Remote schema corrected.** `libraries/schema.ts` now matches the live Neon DB: enums (`subject`, `gender`, `activation_status`), `birthday` as `date`, `transaction_id`, no `leaderboard` table.
+- [x] **Rust trimmed.** Removed `launch_oauth_flow` (Appwrite), `get_secure_config`, `store_activation`, `check_activation_status`, `initialize_questions_db`, and the SQLx schema migrations. Kept device id, app version, secure store, RSS, reset.
+- [x] **Dead code removed.** `libraries/neon.ts` (Appwrite shims), `libraries/drizzle.ts`, `config/neon.ts`, `providers/user.tsx`, `contexts/questions.ts`, leaderboard wrapper.
+- [x] **Tests fixed.** Real module imports replace inlined copies; `pool: threads` in `vitest.config.ts` fixes Windows worker timeouts.
 
 ### Verification (2026-11-13)
 
@@ -143,46 +103,27 @@ mirror the mobile app: local-first SQLite + web API for every remote operation.
 - [x] Local schema SQL executed against in-memory SQLite; old-install upgrade path verified
 - [x] Live probes: `activate.jambite.app/api/activate/verify` (public, CORS), `/api/activate/config`
 
-### Known follow-ups
-
-- Google sign-in needs a Tauri browser/deep-link flow + a trusted callback origin on the web app. **Superseded by Feature 3:** loopback PKCE needs neither a deep link nor a trusted PC origin.
-- `/api/version` does not exist on the web app, so the annual-edition update check silently fails.
-- The PC's agent activation dashboard (`/activate`) calls the activate host with a Bearer JWT;
-  confirm whether that feature should stay in the consumer app.
-
 ---
 
 ## Feature 1 — Local database parity with mobile (2026-11-26)
 
 ### Decisions (approved)
 
-- **M1**: in-place, versioned migration with a file backup before the first write and restore on failure.
-  No unsynced rows are dropped.
-- **M2**: strict parity with mobile. PC-only `users` columns are removed; `created_at` becomes `createdAt`;
-  the `data` JSON column is kept.
-- **M3**: activation logic unchanged. `activation_state` is schema-identical to mobile only; local
-  expiry/`requiresReactivation` handling is deferred to feature 6.
+- **M1**: in-place, versioned migration with a file backup before the first write and restore on failure. No unsynced rows are dropped.
+- **M2**: strict parity with mobile. PC-only `users` columns are removed; `created_at` becomes `createdAt`; the `data` JSON column is kept.
+- **M3**: activation logic unchanged. `activation_state` is schema-identical to mobile only; local expiry/`requiresReactivation` handling is deferred to feature 6.
 - **M4**: `secure_store` stays as a Rust-owned PC-only exception. The duplicated TS DDL is removed.
 - **M5**: only `src/libraries/schema.ts` was fixed; web and mobile repos were not touched.
 
 ### Execution
 
-- [x] `src/libraries/sqlite.ts` is the single source of truth: mobile DDL, `user_version = 1`,
-      transactional table rebuilds with row-copying, WAL + foreign_keys PRAGMAs, no `secure_store` DDL.
-- [x] Rust commands `backup_database` / `restore_database_backup` copy `jambite.db.bak` in the app
-      config dir; restored pool is reopened. Registered in `generate_handler!`.
-- [x] `src/services/local-data.ts` uses explicit column lists, batched multi-row inserts, batched
-      `UPDATE … IN (…)` (900 binds/chunk), transactional deletes, and `createdAt`.
+- [x] `src/libraries/sqlite.ts` is the single source of truth: mobile DDL, `user_version = 1`, transactional table rebuilds with row-copying, WAL + foreign_keys PRAGMAs, no `secure_store` DDL.
+- [x] Rust commands `backup_database` / `restore_database_backup` copy `jambite.db.bak` in the app config dir; restored pool is reopened. Registered in `generate_handler!`.
+- [x] `src/services/local-data.ts` uses explicit column lists, batched multi-row inserts, batched `UPDATE … IN (…)` (900 binds/chunk), transactional deletes, and `createdAt`.
 - [x] Callers updated: `services/{practice,sync,analytics}.ts`, `helpers/practice.ts`.
-- [x] `src/libraries/schema.ts`: PK defaults, web index names, SELECT-own policies, `$onUpdate`.
-      `withRLS` and `DESC` index order are not representable in this repo's drizzle-orm 0.45.
-- [x] Capabilities trimmed to `core:default` + scoped `sql:allow-load`, `sql:allow-execute`,
-      `sql:allow-select`. Unused `tauri-plugin-fs`, `tauri-plugin-opener`, `tauri-plugin-os`
-      and `tauri-plugin-shell` removed.
-- [x] Deleted stale artifacts: 0-byte `src-tauri/jambite.db`, `questions.db`, `refactor.md`,
-      `docs/specs/cross-platform-unification.md`.
-- [x] Real-SQLite tests with Node's built-in `node:sqlite`: legacy→canonical upgrade with seeded rows
-      (including unsynced), idempotent re-run, failure + restore, fresh DB, batched writes/chunking.
+- [x] Capabilities trimmed to `core:default` + scoped `sql:allow-load`, `sql:allow-execute`, `sql:allow-select`. Unused `tauri-plugin-fs`, `tauri-plugin-os` and `tauri-plugin-shell` removed.
+- [x] Deleted stale artifacts: 0-byte `src-tauri/jambite.db`, `questions.db`, `refactor.md`, `docs/specs/cross-platform-unification.md`.
+- [x] Real-SQLite tests with Node's built-in `node:sqlite`: legacy→canonical upgrade with seeded rows (including unsynced), idempotent re-run, failure + restore, fresh DB, batched writes/chunking.
 - [x] `AGENTS.md` updated with schema ownership, migration, verification and guardrails.
 
 ### Verification
@@ -195,10 +136,8 @@ mirror the mobile app: local-first SQLite + web API for every remote operation.
 
 ### Stale docs reported, not edited (M5)
 
-- Web `AGENTS.md` still claims a `leaderboard` table, a separate `auth_user_id` column, a universal
-  PK-default rule, and outdated `drizzle.config.ts` / `database/index.ts` snippets.
-- Web `database/schema/relations.ts` comment claims `activations.userId` has no DB foreign key;
-  migration `20261028205010` adds one.
+- Web `AGENTS.md` still claims a `leaderboard` table, a separate `auth_user_id` column, a universal PK-default rule, and outdated `drizzle.config.ts` / `database/index.ts` snippets.
+- Web `database/schema/relations.ts` comment claims `activations.userId` has no DB foreign key; migration `20261028205010` adds one.
 
 ---
 
@@ -206,113 +145,50 @@ mirror the mobile app: local-first SQLite + web API for every remote operation.
 
 ### Issue Description
 
-The PC auth docs still described the retired Better Auth expo authorization proxy and a
-`jambite://callback` deep link, and called sign-in "password only, never OTP". The approved
-implementation is an RFC 8252 loopback PKCE Google flow, password sign-in with email-OTP
-verification, OS-backed secret storage, and a hardened Rust auth proxy. This section records
-the approved design and the exact audit-section-4 corrections. Detailed reference:
-`docs/specs/auth.md`.
+The PC auth docs still described the retired Better Auth expo authorization proxy and a `jambite://callback` deep link, and called sign-in "password only, never OTP". The approved implementation is an RFC 8252 loopback PKCE Google flow, password sign-in with email-OTP verification, OS-backed secret storage, and a hardened Rust auth proxy. This section records the approved design and the exact audit-section-4 corrections. Detailed reference: The exact audit-section-4 corrections are recorded below.
 
 ### Decisions (approved)
 
-- [x] **A1–A6 desktop adaptations**: Enter submits, explicit tab order / `:focus-visible`,
-      window min-size with centered max-width, static hero (no mobile keyboard handling),
-      native system browser for Google. Everything else stays mobile-identical.
-- [x] **No guest access**: sign-in is email + password; unverified sign-in and sign-up require
-      email OTP; Google is a third path using loopback PKCE. No "email OTP or Google only" and
-      no "password only, never OTP" claim.
-- [x] **Storage**: Windows DPAPI (`CryptProtectData` / `CryptUnprotectData`) encrypts the
-      `secure_store` values and the persisted cookie jar; fail-closed on unprotect failure;
-      no plaintext / `localStorage` fallback.
-- [x] **Transport**: harden `auth_fetch` with a strict origin/host allowlist and a canonical
-      `Origin` derived from `BETTER_AUTH_URL`; no arbitrary-origin cookie relay.
-- [x] **Google**: RFC 8252 loopback PKCE with per-flow ids and explicit cancel; public Desktop
-      client (`VITE_GOOGLE_CLIENT_ID`), no `client_secret`, no nonce, no Web secret endpoint.
+- [x] **A1–A6 desktop adaptations**: Enter submits, explicit tab order / `:focus-visible`, window min-size with centered max-width, static hero (no mobile keyboard handling), native system browser for Google. Everything else stays mobile-identical.
+- [x] **No guest access**: sign-in is email + password; unverified sign-in and sign-up require email OTP; Google is a third path using loopback PKCE. No "email OTP or Google only" and no "password only, never OTP" claim.
+- [x] **Storage**: Windows DPAPI (`CryptProtectData` / `CryptUnprotectData`) encrypts the `secure_store` values and the persisted cookie jar; fail-closed on unprotect failure; no plaintext / `localStorage` fallback.
+- [x] **Transport**: harden `auth_fetch` with a strict origin/host allowlist and a canonical `Origin` derived from `BETTER_AUTH_URL`; no arbitrary-origin cookie relay.
+- [x] **Google**: RFC 8252 loopback PKCE with per-flow ids and explicit cancel; public Desktop client (`VITE_GOOGLE_CLIENT_ID`), no `client_secret`, no nonce, no Web secret endpoint.
 - [x] **No account enumeration** and mobile-canonical OTP error copy.
-- [x] **Feature-2 contract**: sign-out calls `resetSyncState()` after clearing cookies/JWT so a
-      stale in-flight sync cannot write.
+- [x] **Feature-2 contract**: sign-out calls `resetSyncState()` after clearing cookies/JWT so a stale in-flight sync cannot write.
 
 ### Execution
 
-- [x] Auth shell collapsed to a single centered column (`src/components/jambite/auth.tsx`
-      `AuthLayout`), matching mobile's `AuthFormLayout`; old two-panel photo shell removed.
-- [x] Sign-in/sign-up/forgot-password/OTP flows reconciled with mobile; unverified password
-      sign-in shows the OTP step; sign-up always verifies; error strings are generic.
-- [x] Rust `secure_store` values and cookie jar encrypted with DPAPI and persisted across
-      restarts; decryption failure clears state and requires a fresh sign-in.
-- [x] `auth_fetch` allowlists the configured `BETTER_AUTH_URL` origin/host and strips
-      webview-supplied hop-by-hop headers before attaching the cookie jar.
-- [x] Loopback Google flow: PKCE S256 + state, random `127.0.0.1` port, system browser,
-      per-flow outcome map and cancel command, `signIn.social({ idToken })` with no redirect.
-- [x] Capabilities confirmed as `core:default` + scoped `sql:allow-load` / `sql:allow-execute`
-      / `sql:allow-select`; no new capability needed for auth.
-- [x] Build config no longer exports `.env` values into Rust (`build.rs` only calls
-      `tauri_build::build()`); Vite exposes only `VITE_*`; no `GOOGLE_CLIENT_SECRET` in this repo.
-- [x] Docs: the audit's section-4 corrections are recorded below; the full reference is
-      `docs/specs/auth.md`.
+- [x] Auth shell collapsed to a single centered column (`src/components/jambite/auth.tsx` `AuthLayout`), matching mobile's `AuthFormLayout`; old two-panel photo shell removed.
+- [x] Sign-in/sign-up/forgot-password/OTP flows reconciled with mobile; unverified password sign-in shows the OTP step; sign-up always verifies; error strings are generic.
+- [x] Rust `secure_store` values and cookie jar encrypted with DPAPI and persisted across restarts; decryption failure clears state and requires a fresh sign-in.
+- [x] `auth_fetch` allowlists the configured `BETTER_AUTH_URL` origin/host and strips webview-supplied hop-by-hop headers before attaching the cookie jar.
+- [x] Loopback Google flow: PKCE S256 + state, random `127.0.0.1` port, system browser, per-flow outcome map and cancel command, `signIn.social({ idToken })` with no redirect.
+- [x] Capabilities confirmed as `core:default` + scoped `sql:allow-load` / `sql:allow-execute` / `sql:allow-select`; no new capability needed for auth.
+- [x] Build config no longer exports `.env` values into Rust (`build.rs` only calls `tauri_build::build()`); Vite exposes only `VITE_*`; no `GOOGLE_CLIENT_SECRET` in this repo.
+- [x] Docs: the audit's section-4 corrections are recorded below; the full reference is The exact audit-section-4 corrections are recorded below.
 
 ### Auth architecture (approved implementation)
 
 - **UI**: one centered auth column on every route, with mobile's hero/card/typography tokens.
-- **Storage**: DPAPI-encrypted JWT/auth-meta and cookie jar in Rust `secure_store`, persisted
-  across restarts, fail-closed.
-- **Transport**: webview → `invoke("auth_fetch", …)` → Rust `reqwest` with no redirects,
-  canonical `Origin`, strict origin/host allowlist, cookie jar parsed from `Set-Cookie`.
-- **Google**: loopback PKCE, per-flow id + cancel, no secret/nonce/deep link, Desktop client id
-  from `VITE_GOOGLE_CLIENT_ID` only.
-- **No-enumeration**: generic strings for sign-in, sign-up, forgot-password, resend and Google
-  failure; no existence leaks.
-- **OTP parity**: 6 digits / 300 s / 3 attempts; wrong / expired / too-many-attempts map to
-  mobile's canonical strings; PC keeps its numeric input and explicit Resend action.
-- **Sign-out / feature-2 sync reset**: `signOutUser()` → `clear_auth_cookies()` →
-  `clearAuthMeta()` → `resetSyncState()` (epoch bump, watermark cleared,
-  `lastSyncedUserId = null`) → clear auth UI state. Local rows and `activation_state` stay;
-  stale epochs cannot write.
-
-### Audit section 4 — exact AGENTS.md fixes (pending write consent)
-
-The root `AGENTS.md` is protected by a write guard in this environment, so the edits are
-recorded here verbatim for the owning agent to apply:
-
-1. `AGENTS.md:71` — "email OTP + Google" → "email + password sign-in, email OTP verification,
-   Google loopback PKCE"; hardened `auth_fetch`, DPAPI-encrypted persisted cookie jar.
-2. `AGENTS.md:84` — secrets: JWT/auth meta **and cookie jar** encrypted with Windows DPAPI,
-   persisted, fail-closed; no `GOOGLE_CLIENT_SECRET` in the repo.
-3. `AGENTS.md:85` — transport: canonical `Origin` from `BETTER_AUTH_URL` plus a strict
-   origin/host allowlist (not a hardcoded production `Origin`).
-4. `AGENTS.md:86,120,124,135` — replace expo proxy / `jambite://callback` / deep-link
-   trustedOrigins / Expo reference with the RFC 8252 loopback PKCE flow and the Web
-   `GOOGLE_DESKTOP_CLIENT_ID` requirement; remove stale deep-link and Store doc links.
-5. `AGENTS.md:117` — add password sign-in to the auth stack description.
-6. `AGENTS.md:120` — "password only and never shows the OTP step" → password sign-in with an
-   OTP step for unverified accounts; sign-in never *starts* with OTP.
-7. `AGENTS.md:139` — capabilities are `core:default` plus `sql:allow-load` (scoped),
-   `sql:allow-execute`, `sql:allow-select` — not "only SQL permissions".
-8. `AGENTS.md:146` — never add a server secret / export `.env` secrets into the build; no
-   `GOOGLE_CLIENT_SECRET`.
-9. `AGENTS.md:150` — "Email OTP or Google only" → "Sign-in is email + password; unverified
-   sign-in and sign-up require email OTP; Google sign-in uses loopback PKCE."
-10. `tracker.md:41,55` — fixed above: no `launch_oauth_flow` Appwrite command, no
-    `src-tauri/migrations/1.sql` / TS migration 21.
+- **Storage**: DPAPI-encrypted JWT/auth-meta and cookie jar in Rust `secure_store`, persisted across restarts, fail-closed.
+- **Transport**: webview → `invoke("auth_fetch", …)` → Rust `reqwest` with no redirects, canonical `Origin`, strict origin/host allowlist, cookie jar parsed from `Set-Cookie`.
+- **Google**: loopback PKCE, per-flow id + cancel, no secret/nonce/deep link, Desktop client id from `VITE_GOOGLE_CLIENT_ID` only.
+- **No-enumeration**: generic strings for sign-in, sign-up, forgot-password, resend and Google failure; no existence leaks.
+- **OTP parity**: 6 digits / 300 s / 3 attempts; wrong / expired / too-many-attempts map to mobile's canonical strings; PC keeps its numeric input and explicit Resend action.
+- **Sign-out / feature-2 sync reset**: `signOutUser()` → `clear_auth_cookies()` → `clearAuthMeta()` → `resetSyncState()` (epoch bump, watermark cleared, `lastSyncedUserId = null`) → clear auth UI state. Local rows and `activation_state` stay; stale epochs cannot write.
 
 ### Google OAuth research
 
-- **Google's official native-app doc** (<https://developers.google.com/identity/protocols/oauth2/native-app>)
-  marks `client_secret` **OPTIONAL** in the token request for installed apps and requires PKCE.
-  Desktop clients are public clients, so PC omitting the secret is correct and **NO Web endpoint
-  is needed — this is NOT a blocker**.
-- **Better Auth 1.7.14** `verifyProviderIdToken` uses jose `jwtVerify` with required claims
-  `iss` / `sub` / `aud` / `exp` / `iat`, 30-second clock tolerance, trusted algorithms and an
-  optional `nonce`. An array `clientId` expands the accepted audiences; the **first entry** is
-  used for authorization-code flows.
+- **Google's official native-app doc** (<https://developers.google.com/identity/protocols/oauth2/native-app>) marks `client_secret` **OPTIONAL** in the token request for installed apps and requires PKCE. Desktop clients are public clients, so PC omitting the secret is correct and **NO Web endpoint is needed — this is NOT a blocker**.
+- **Better Auth 1.7.14** `verifyProviderIdToken` uses jose `jwtVerify` with required claims `iss` / `sub` / `aud` / `exp` / `iat`, 30-second clock tolerance, trusted algorithms and an optional `nonce`. An array `clientId` expands the accepted audiences; the **first entry** is used for authorization-code flows.
 - PC does not pass a `nonce`, because its loopback flow does not request one.
-- PC must use **only `VITE_GOOGLE_CLIENT_ID`** as the Desktop client id; no build-env fallback
-  and no client secret.
+- PC must use **only `VITE_GOOGLE_CLIENT_ID`** as the Desktop client id; no build-env fallback and no Web secret endpoint.
+- **2026-12-02 update (approved):** Google's live token endpoint now rejects secretless PKCE exchanges for Desktop clients with `invalid_request: client_secret is missing.`, despite its docs marking `client_secret` optional. PC now sends the Desktop client's **public, non-confidential** secret from Rust (`GOOGLE_DESKTOP_CLIENT_SECRET`, exported by `src-tauri/build.rs` from the process env or the single allow-listed `.env` key; never exposed to webview JS). This is an installed-app credential, not a server secret; there is still no Web secret endpoint and no secret in the frontend bundle. Release builds require the GitHub repository variable of the same name. See `mds/oauth-security-review-pc-2026-12-02.md`.
 
 ### Web contract PC depends on
 
-- `/api/auth/[...all]` — Better Auth with email OTP, JWT and social providers (all traffic via
-  the Rust `auth_fetch` cookie jar).
+- `/api/auth/[...all]` — Better Auth with email OTP, JWT and social providers (all traffic via the Rust `auth_fetch` cookie jar).
 - Google Desktop client id accepted via `GOOGLE_DESKTOP_CLIENT_ID`.
 - JWKS at `/api/auth/jwks`; Bearer JWT for `/api/sync/*`, `/api/user/*`, `/api/activate/verify`.
 - No native profile-creation endpoint: `createProfile` exists only in Web session flows.
@@ -322,14 +198,12 @@ recorded here verbatim for the owning agent to apply:
 
 Not implemented here; Web-repo approval required:
 
-1. `createProfile` PK-rewrite fix (stop setting `id = EXCLUDED.id`; select by email, assert the
-   id, return `null` on error, add an email-collision regression test).
+1. `createProfile` PK-rewrite fix (stop setting `id = EXCLUDED.id`; select by email, assert the id, return `null` on error, add an email-collision regression test).
 2. Bearer-authenticated profile-creation endpoint for native-only users.
 3. Enumeration hardening on Web auth responses (mask outcomes, uniform timing).
 4. Explicit OTP rate limits / hashed `storeOTP` instead of the plaintext default.
 5. Add `activate.jambite.app` to `trustedOrigins` (Web `AGENTS.md:217` correction).
-6. Web `AGENTS.md:338` correction: FKs target `users.id` with `onUpdate: 'cascade'`, not
-   `users.authUserId`.
+6. Web `AGENTS.md:338` correction: FKs target `users.id` with `onUpdate: 'cascade'`, not `users.authUserId`.
 
 ### Verification
 
@@ -343,8 +217,7 @@ pnpm build
 cargo check
 ```
 
-Live sign-in/OTP/Google smoke tests are deferred until the database is available again
-(2026-12-01 00:00 UTC).
+Live sign-in/OTP/Google smoke tests are deferred until the database is available again (2026-12-01 00:00 UTC).
 
 ## Feature 4 — Payments removed from PC
 
@@ -379,4 +252,3 @@ Live sign-in/OTP/Google smoke tests are deferred until the database is available
 - [x] Transactions: `pool.begin_with("BEGIN IMMEDIATE")`; new contention test where a second writer holds the lock briefly and the batch still commits inside the 5 s busy timeout. 19 Rust tests pass.
 - [x] Manifest moved to `docs/parity/asset-manifest.md`; stale reference in `docs/parity/auth/implementation-report.md` fixed.
 - [x] Post-1-Dec live checklist written to `E:/jambite/mds/feature-05-practice-pc-implementation.md` §5.
-

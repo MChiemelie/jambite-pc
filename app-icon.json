@@ -1,4 +1,1 @@
-{
-  "default": "public/images/logo/1.png",
-  "android_fg_scale": 10
-}
+{ "default": "public/images/logo/1.png", "android_fg_scale": 10 }

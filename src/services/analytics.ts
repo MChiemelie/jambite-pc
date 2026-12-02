@@ -1,8 +1,6 @@
-import {
-  listAllLocalPerformances,
-  listAllLocalPractices,
-} from "@/services/local-data";
-import type { Performance, Practice } from "@/types";
+import { listAllLocalPerformances, listAllLocalPractices } from '@/services/local-data';
+
+import type { Performance, Practice } from '@/types';
 
 export const getPractices = async (): Promise<Practice[]> => {
   try {
@@ -18,10 +16,10 @@ export const getPractices = async (): Promise<Practice[]> => {
       totalAttempts: p.totalAttempts,
       totalCorrect: p.totalCorrect,
       totalQuestions: p.totalQuestions,
-      createdAt: p.timestamp || p.createdAt,
+      createdAt: p.timestamp || p.createdAt
     }));
   } catch (error) {
-    console.error("Failed to fetch practices:", error);
+    console.error('Failed to fetch practices:', error);
     return [];
   }
 };
@@ -29,19 +27,9 @@ export const getPractices = async (): Promise<Practice[]> => {
 export const getPerformances = async (): Promise<Performance[]> => {
   try {
     const rows = await listAllLocalPerformances();
-    return rows.map((p) => ({
-      performanceId: p.id,
-      userId: p.userId,
-      practiceId: p.practiceId,
-      subject: p.subject,
-      correct: p.correct,
-      attempts: p.attempts,
-      totalQuestions: p.totalQuestions,
-      score: p.score,
-      createdAt: p.createdAt || new Date().toISOString(),
-    }));
+    return rows.map((p) => ({ performanceId: p.id, userId: p.userId, practiceId: p.practiceId, subject: p.subject, correct: p.correct, attempts: p.attempts, totalQuestions: p.totalQuestions, score: p.score, createdAt: p.createdAt || new Date().toISOString() }));
   } catch (error) {
-    console.error("Failed to fetch performances:", error);
+    console.error('Failed to fetch performances:', error);
     return [];
   }
 };

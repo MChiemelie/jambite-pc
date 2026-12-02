@@ -3,58 +3,18 @@
   "productName": "Jambite",
   "version": "2026.1.0",
   "identifier": "com.jambite.app",
-  "build": {
-    "beforeDevCommand": "pnpm dev:web",
-    "beforeBuildCommand": "pnpm build",
-    "devUrl": "http://localhost:4000",
-    "frontendDist": "../dist"
-  },
-  "app": {
-    "windows": [
-      {
-        "title": "Jambite",
-        "width": 800,
-        "height": 600,
-        "minWidth": 800,
-        "minHeight": 600
-      }
-    ],
-    "security": {
-      "csp": "default-src 'self' https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' https: ipc:; img-src 'self' data: https:; font-src 'self' data: https:;"
-    }
-  },
+  "build": { "beforeDevCommand": "pnpm dev:web", "beforeBuildCommand": "pnpm build", "devUrl": "http://localhost:4000", "frontendDist": "../dist" },
+  "app": { "windows": [{ "title": "Jambite", "width": 800, "height": 600, "minWidth": 800, "minHeight": 600 }], "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: https://jambite.app; img-src 'self' data: blob:; font-src 'self';" } },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
     "publisher": "Chiemelie John Melikam",
     "copyright": "Copyright © 2026 Chiemelie John Melikam",
     "createUpdaterArtifacts": true,
-    "windows": {
-      "webviewInstallMode": {
-        "type": "downloadBootstrapper",
-        "silent": true
-      },
-      "nsis": {
-        "installMode": "currentUser"
-      }
-    },
-    "icon": [
-      "icons/32x32.png",
-      "icons/64x64.png",
-      "icons/128x128.png",
-      "icons/icon.png",
-      "icons/icon.ico"
-    ]
+    "windows": { "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true }, "nsis": { "installMode": "currentUser" } },
+    "icon": ["icons/32x32.png", "icons/64x64.png", "icons/128x128.png", "icons/icon.png", "icons/icon.ico"]
   },
   "plugins": {
-    "updater": {
-      "pubkey": "REPLACE_WITH_PUBLIC_KEY_FROM_SIGNER_GENERATE",
-      "endpoints": [
-        "https://github.com/mchiemelie/jambite-pc/releases/latest/download/latest.json"
-      ],
-      "windows": {
-        "installMode": "passive"
-      }
-    }
+    "updater": { "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ4NkZCNzRCOUY1ODVBRDQKUldUVVdsaWZTN2R2U0trTXFYcEFRUi9WbUtNY2E4dGM2NEVEd1djMzJ0dEY0V0dVTWxScDU3cG0K", "endpoints": ["https://github.com/mchiemelie/jambite-pc/releases/latest/download/latest.json"], "windows": { "installMode": "passive" } }
   }
 }

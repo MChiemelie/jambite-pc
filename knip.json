@@ -1,11 +1,1 @@
-{
-  "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["src/App.tsx", "tests/**/*.test.ts"],
-  "project": [
-    "src/**/*.{ts,tsx,js,jsx,css}",
-    "public/**/*.{png,jpg,jpeg,gif,svg,webp,mp4,json}"
-  ],
-  "ignore": ["src-tauri/**", "functions/**"],
-  "ignoreBinaries": [],
-  "tags": ["-lintignore"]
-}
+{ "$schema": "https://unpkg.com/knip@5/schema.json", "entry": ["src/App.tsx", "tests/**/*.test.ts"], "project": ["src/**/*.{ts,tsx,js,jsx,css}", "public/**/*.{png,jpg,jpeg,gif,svg,webp,mp4,json}"], "ignore": [], "ignoreBinaries": [], "tags": ["-lintignore"] }

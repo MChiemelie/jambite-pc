@@ -1,7 +1,7 @@
-"use client";
+'use client';
 
-import { useEffect, useState } from "react";
-import { usePracticeStore } from "@/stores/practice";
+import { useEffect, useState } from 'react';
+import { usePracticeStore } from '@/stores/practice';
 
 export default function Hydration({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);

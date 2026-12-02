@@ -1,34 +1,20 @@
-"use client";
+'use client';
 
-import {
-  AIButton,
-  AIReview as AIReviewComponent,
-  Candidate,
-  Feedback,
-  NextQuestionButton,
-  Pagination,
-  PreviousQuestionButton,
-  QuestionBlock,
-  QuestionHeader,
-  TopControls,
-} from "@/components/practice";
-import { AIReview as AIProvider } from "@/providers";
+import { AIButton, AIReview as AIReviewComponent, Candidate, Feedback, NextQuestionButton, Pagination, PreviousQuestionButton, QuestionBlock, QuestionHeader, TopControls } from '@/components/practice';
+import { AIReview as AIProvider } from '@/providers';
 
 export default function Practice() {
   const content = (
-    <div
-      className="min-h-screen min-w-full bg-background text-foreground select-none py-5 lg:py-2"
-      style={{ fontFamily: "'Outfit', sans-serif" }}
-    >
+    <div className='min-h-screen min-w-full bg-background py-5 text-foreground select-none lg:py-2' style={{ fontFamily: "'Outfit', sans-serif" }}>
       <TopControls />
-      <div className="flex flex-col gap-4 p-4 md:flex-row">
-        <div className="w-full rounded-2xl border border-border bg-card">
+      <div className='flex flex-col gap-4 p-4 md:flex-row'>
+        <div className='w-full rounded-2xl border border-border bg-card'>
           <QuestionHeader />
           <QuestionBlock />
-          <div className="flex flex-col gap-8 p-4 md:p-6">
+          <div className='flex flex-col gap-8 p-4 md:p-6'>
             <Feedback />
             <AIReviewComponent />
-            <div className="grid max-w-3xl grid-cols-3 gap-3 mx-auto lg:mx-0 w-full">
+            <div className='mx-auto grid w-full max-w-3xl grid-cols-3 gap-3 lg:mx-0'>
               <PreviousQuestionButton />
               <NextQuestionButton />
               <AIButton />
@@ -38,12 +24,9 @@ export default function Practice() {
         </div>
         <Candidate />
       </div>
-      <h1 className="sr-only">
-        Take your time to study and attempt all questions.
-      </h1>
+      <h1 className='sr-only'>Take your time to study and attempt all questions.</h1>
     </div>
   );
 
-  // AI stays mounted and enabled; its own messages explain offline/gate states.
   return <AIProvider>{content}</AIProvider>;
 }

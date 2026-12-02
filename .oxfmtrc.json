@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "ignorePatterns": [],
+  "printWidth": 320,
+  "proseWrap": "never",
+  "trailingComma": "none",
+  "singleQuote": true,
+  "jsxSingleQuote": true,
+  "objectWrap": "collapse",
+  "insertFinalNewline": false,
+  "sortTailwindcss": { "stylesheet": "./src/index.css", "functions": ["clsx", "cn"], "preserveWhitespace": true },
+  "sortPackageJson": { "sortScripts": true },
+  "sortImports": {
+    "customGroups": [{ "groupName": "react-libs", "elementNamePattern": ["react", "react-**"] }],
+    "newlinesBetween": false,
+    "groups": [
+      ["value-builtin", "value-external"],
+      ["value-internal", "value-parent", "value-sibling", "value-index"],
+      { "newlinesBetween": true },
+      "type-import",
+      "unknown",
+      ["value-builtin", "value-external"],
+      "type-internal",
+      "value-internal",
+      ["type-parent", "type-sibling", "type-index"],
+      ["value-parent", "value-sibling", "value-index"]
+    ]
+  }
+}

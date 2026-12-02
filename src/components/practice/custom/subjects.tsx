@@ -1,13 +1,8 @@
-"use client";
+'use client';
 
-import { subjectPathMap } from "@/data/subjects";
-import {
-  usePracticeActions,
-  useQuestions,
-  useSelectedSubject,
-  useUnattemptedQuestions,
-} from "@/stores/practice";
-import CalculatorDialog from "./calculator";
+import CalculatorDialog from './calculator';
+import { subjectPathMap } from '@/data/subjects';
+import { usePracticeActions, useQuestions, useSelectedSubject, useUnattemptedQuestions } from '@/stores/practice';
 
 export default function Subjects() {
   const selectedSubject = useSelectedSubject();
@@ -24,22 +19,22 @@ export default function Subjects() {
   };
 
   return (
-    <div className="flex w-full items-center gap-3 uppercase">
-      <div className="flex w-full items-center gap-2">
-        <div className="grid w-full grid-cols-2 place-items-stretch gap-2 sm:grid-cols-4 lg:max-w-3xl">
+    <div className='flex w-full items-center gap-3 uppercase'>
+      <div className='flex w-full items-center gap-2'>
+        <div className='grid w-full grid-cols-2 place-items-stretch gap-2 sm:grid-cols-4 lg:max-w-3xl'>
           {Object.keys(questions).map((subject) => (
             <button
               key={subject}
-              type="button"
+              type='button'
               onClick={() => handleSubjectChange(subject)}
               aria-label={`Go to ${subjectPathMap[subject] || subject} questions`}
-              className={`flex w-full cursor-pointer flex-col items-center justify-center rounded-2xl p-2 text-center uppercase ${selectedSubject === subject ? "text-tint border-tint border-2" : "bg-tint text-on-tint"}`}
+              className={`flex w-full cursor-pointer flex-col items-center justify-center rounded-2xl p-2 text-center uppercase ${selectedSubject === subject ? 'border-2 border-tint text-tint' : 'bg-tint text-on-tint'}`}
             >
               {subjectPathMap[subject] || subject}
             </button>
           ))}
         </div>
-        <span className="bg-tint hidden rounded-2xl p-2 text-on-tint md:block">
+        <span className='hidden rounded-2xl bg-tint p-2 text-on-tint md:block'>
           <CalculatorDialog />
         </span>
       </div>

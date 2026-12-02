@@ -1,51 +1,37 @@
-"use client";
+'use client';
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from 'react';
 
-type Theme = "dark" | "light" | "system";
+type Theme = 'dark' | 'light' | 'system';
 
 interface ThemeContextValue {
   theme: Theme;
-  resolvedTheme: "dark" | "light";
+  resolvedTheme: 'dark' | 'light';
   setTheme: (theme: Theme) => void;
 }
 
 const ThemeCtx = createContext<ThemeContextValue | null>(null);
 
-function getSystemTheme(): "dark" | "light" {
-  if (typeof window === "undefined") return "light";
-  return window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light";
+function getSystemTheme(): 'dark' | 'light' {
+  if (typeof window === 'undefined') return 'light';
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
-function applyTheme(resolved: "dark" | "light") {
-  document.documentElement.classList.toggle("dark", resolved === "dark");
+function applyTheme(resolved: 'dark' | 'light') {
+  document.documentElement.classList.toggle('dark', resolved === 'dark');
 }
 
-function ThemeProvider({
-  children,
-  attribute,
-  defaultTheme,
-  enableSystem,
-}: {
-  children: React.ReactNode;
-  attribute?: string;
-  defaultTheme?: Theme;
-  enableSystem?: boolean;
-}) {
+function ThemeProvider({ children, attribute: _attribute, defaultTheme, enableSystem: _enableSystem }: { children: React.ReactNode; attribute?: string; defaultTheme?: Theme; enableSystem?: boolean }) {
   const [theme, setThemeState] = useState<Theme>(() => {
-    const stored =
-      typeof window !== "undefined" ? localStorage.getItem("theme") : null;
-    return (stored as Theme) || defaultTheme || "system";
+    const stored = typeof window !== 'undefined' ? localStorage.getItem('theme') : null;
+    return (stored as Theme) || defaultTheme || 'system';
   });
 
-  const resolvedTheme =
-    theme === "system" ? getSystemTheme() : (theme as "dark" | "light");
+  const resolvedTheme = theme === 'system' ? getSystemTheme() : (theme as 'dark' | 'light');
 
   const setTheme = (next: Theme) => {
     setThemeState(next);
-    localStorage.setItem("theme", next);
+    localStorage.setItem('theme', next);
   };
 
   useEffect(() => {
@@ -53,27 +39,25 @@ function ThemeProvider({
   }, [resolvedTheme]);
 
   useEffect(() => {
-    if (theme !== "system") return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    if (theme !== 'system') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const handler = () => applyTheme(getSystemTheme());
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
   }, [theme]);
 
-  return (
-    <ThemeCtx value={{ theme, resolvedTheme, setTheme }}>{children}</ThemeCtx>
-  );
+  return <ThemeCtx value={{ theme, resolvedTheme, setTheme }}>{children}</ThemeCtx>;
 }
 
 export function useTheme() {
   const ctx = useContext(ThemeCtx);
-  if (!ctx) throw new Error("useTheme must be used within ThemeProvider");
+  if (!ctx) throw new Error('useTheme must be used within ThemeProvider');
   return ctx;
 }
 
 export default function Theme({ children }: { children: React.ReactNode }) {
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+    <ThemeProvider attribute='class' defaultTheme='system' enableSystem>
       {children}
     </ThemeProvider>
   );
